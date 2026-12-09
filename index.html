@@ -4114,15 +4114,19 @@ function buildLayers(){
   const Wpx=map.W*C,Hpx=map.H*C+BAND;
   // più pixel = texture più nitide; sui dispositivi con poca memoria si resta più bassi
   const tablet=!!window.MODO_TABLET; // il tablet non mostra mai la vista del Master e ha meno potenza: meno pixel e uno strato in meno
-  if(tablet&&window.SC_RAPIDO)SC=Math.min(0.8,Math.sqrt(1.2e6/(Wpx*Hpx)));else // prima passata veloce
-  SC=Math.min(tablet?2:3,Math.sqrt((tablet?3.5e6:(navigator.deviceMemory||4)>=8?9e6:4.5e6)/(Wpx*Hpx)));
+  const debole=tablet||!!window.AndroidApp; // anche il tablet che fa da Master con l'app Android
+  if(debole&&window.SC_RAPIDO)SC=Math.min(0.8,Math.sqrt(1.2e6/(Wpx*Hpx)));else // prima passata veloce
+  SC=Math.min(debole?2:3,Math.sqrt((debole?3.5e6:(navigator.deviceMemory||4)>=8?9e6:4.5e6)/(Wpx*Hpx)));
   const mk=()=>{const c=mkCanvas(Wpx*SC,Hpx*SC),x=c.getContext("2d");x.setTransform(SC,0,0,SC,0,0);return [c,x];};
   const sd=map.seed||st.seed;
   const [bg,bx]=mk();drawBackground(bx,Wpx,Hpx,T,makeRng(sd+"|render|bg"));
-  const [pl,px]=mk();drawMap(px,map,T,{seed:sd,grid:s.grid,traps:false,secret:false,numbers:false});
-  let ma=pl;if(!tablet){let mx;[ma,mx]=mk();drawMap(mx,map,T,{seed:sd,grid:s.grid,traps:true,secret:true,numbers:s.numbers});}
+  // il tablet dei giocatori disegna solo la vista giocatori; il Master disegna la sua e quella dei giocatori solo quando serve
+  const vistaGiocatori=()=>{const [pl,px]=mk();drawMap(px,map,T,{seed:sd,grid:s.grid,traps:false,secret:false,numbers:false});return pl;};
+  let pl=null,ma;
+  if(tablet)ma=pl=vistaGiocatori();
+  else{let mx;[ma,mx]=mk();drawMap(mx,map,T,{seed:sd,grid:s.grid,traps:true,secret:true,numbers:s.numbers});}
   const [de,dx]=mk();drawDecor(dx,map,T,sd);
-  st.layers={bg,master:ma,player:pl,decor:de,Wpx,Hpx,T};
+  st.layers={bg,master:ma,player:pl,vistaGiocatori,decor:de,Wpx,Hpx,T};
   st.compose=mkCanvas(Wpx*SC,Hpx*SC);
 }
 
@@ -4185,6 +4189,7 @@ function composeView(){
     out.drawImage(fog,0,0);
   }else{
     const lay=mkCanvas(cw,ch),lc=lay.getContext("2d");
+    if(!L.player)L.player=L.vistaGiocatori();
     lc.drawImage(L.player,0,0);lc.globalCompositeOperation="destination-in";lc.drawImage(mask,0,0);
     out.drawImage(lay,0,0);
   }
@@ -5589,7 +5594,11 @@ function generate(seed,restore){
   if(st.map.start)for(const [x,y] of st.map.start.slice(0,3))revealFrom(x,y);
   else revealRoom(st.map.rooms.find(r=>r.num===1).id);
   inviaSubito(); // il tablet comincia a preparare la mappa mentre il Master la disegna
-  buildLayers();computeVisible();
+  if(window.AndroidApp){ // tablet Master: prima una mappa leggera, poi quella nitida
+    window.SC_RAPIDO=true;try{buildLayers();}finally{window.SC_RAPIDO=false;}
+    setTimeout(()=>{if(st.seed===seed&&st.layers){buildLayers();composeView();}},300);
+  }else buildLayers();
+  computeVisible();
   renderTokenList();
 }
 function setMode(m){
