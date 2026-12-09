@@ -1,0 +1,30 @@
+# pacchetti compilati: vanno nelle Release di GitHub, non nel repository
+pacchetti/
+*.apk
+*.apk.idsig
+*.deb
+*.zip
+
+# Electron scaricato e app desktop costruita (si ricrea con app-desktop/build.sh)
+app-desktop/linux/
+app-desktop/windows/
+app-desktop/Vaelgrid.desktop
+
+# compilazione Android e chiave di firma personale (da non pubblicare mai)
+app-android/build/
+*.keystore
+*.jks
+
+# asset di terzi scaricati e pacchetti grafici a licenza personale / non commerciale
+risorse/download/
+risorse/pacchetti/
+
+# strumenti locali
+.claude/
+__pycache__/
+
+# copia vecchia della pagina (build.sh usa sempre index.html della cartella principale)
+app-desktop/app/index.html
+# immagini di prova con grafica di terzi
+risorse/confronto-*.png
+risorse/icona_sorgente.webp
