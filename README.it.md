@@ -6,6 +6,17 @@ Tavolo di mappe per giochi di ruolo, offline. Genera dungeon, caverne, castelli,
 
 Ambientazioni: fantasy (D&D), Legend of the Five Rings, Vampiri / Mondo di Tenebra, Call of Cthulhu, cyberpunk, fantascienza gotica, Vecchio Mondo.
 
+## Immagini
+
+<table>
+<tr><td><img src="docs/screenshots/dungeon.jpg" alt="Dungeon fantasy"></td><td><img src="docs/screenshots/taverna.jpg" alt="Taverna di notte"></td></tr>
+<tr><td align="center">Dungeon fantasy</td><td align="center">Taverna di notte</td></tr>
+<tr><td><img src="docs/screenshots/vecchio-mondo-notte.jpg" alt="Città del Vecchio Mondo di notte"></td><td><img src="docs/screenshots/cyberpunk-notte.jpg" alt="Quartiere cyberpunk con insegne al neon"></td></tr>
+<tr><td align="center">Città del Vecchio Mondo di notte</td><td align="center">Quartiere cyberpunk con insegne al neon</td></tr>
+<tr><td><img src="docs/screenshots/l5r-citta-imperiale.jpg" alt="Legend of the Five Rings: città imperiale"></td><td><img src="docs/screenshots/vulcano.jpg" alt="Terre vulcaniche con la lava che scorre"></td></tr>
+<tr><td align="center">Legend of the Five Rings: città imperiale</td><td align="center">Terre vulcaniche con la lava che scorre</td></tr>
+</table>
+
 ## Scaricare
 
 Nella pagina [Releases](../../releases) trovi:

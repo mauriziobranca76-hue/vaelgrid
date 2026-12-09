@@ -6,6 +6,17 @@ An offline battlemap table for tabletop role-playing games. It generates dungeon
 
 Settings: fantasy (D&D), Legend of the Five Rings, Vampire / World of Darkness, Call of Cthulhu, cyberpunk, gothic sci-fi, Old World (grim fantasy).
 
+## Screenshots
+
+<table>
+<tr><td><img src="docs/screenshots/dungeon.jpg" alt="Fantasy dungeon"></td><td><img src="docs/screenshots/taverna.jpg" alt="Tavern at night"></td></tr>
+<tr><td align="center">Fantasy dungeon</td><td align="center">Tavern at night</td></tr>
+<tr><td><img src="docs/screenshots/vecchio-mondo-notte.jpg" alt="Old World town at night"></td><td><img src="docs/screenshots/cyberpunk-notte.jpg" alt="Cyberpunk district with neon signs"></td></tr>
+<tr><td align="center">Old World town at night</td><td align="center">Cyberpunk district with neon signs</td></tr>
+<tr><td><img src="docs/screenshots/l5r-citta-imperiale.jpg" alt="Legend of the Five Rings: imperial city"></td><td><img src="docs/screenshots/vulcano.jpg" alt="Volcanic lands with flowing lava"></td></tr>
+<tr><td align="center">Legend of the Five Rings: imperial city</td><td align="center">Volcanic lands with flowing lava</td></tr>
+</table>
+
 ## Download
 
 On the [Releases](../../releases) page you will find:
