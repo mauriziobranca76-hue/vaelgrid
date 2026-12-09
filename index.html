@@ -27,7 +27,7 @@ body.nopanel aside{display:none}
 h2{font-family:Georgia,"Noto Serif",serif;font-size:1rem;margin:16px 0 8px;color:var(--accent)}
 label{display:flex;flex-direction:column;font-size:.75rem;color:var(--muted);gap:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-select,input[type=text]{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.95rem;width:100%}
+select,input[type=text],input[type=number],input[type=search],textarea{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.95rem;width:100%}
 textarea{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.9rem;width:100%;resize:vertical;font-family:inherit}
 label.check{flex-direction:row;align-items:center;font-size:.9rem;color:var(--text);gap:6px;padding:6px 0}
 button{background:linear-gradient(180deg,#e6c36e,#c79a43);color:#10192a;border:0;border-radius:8px;padding:9px 12px;font-size:.92rem;font-weight:600;cursor:pointer;touch-action:manipulation}
@@ -5477,7 +5477,7 @@ function getParams(){
 }
 function setParams(P){
   if(!P)return;
-  $("pBoss").checked=P.boss!==false;$("pBossNome").value=tr(P.bossNome??gioco().boss.nome);
+  $("pBoss").checked=P.boss!==false;{const def=gioco().boss.nome,b=P.bossNome;$("pBossNome").value=(b==null||b===def||b===EN[def])?tr(def):b;} // il nome predefinito segue la lingua
   $("pNemici").value=String(numNemici(P.nemici));$("pPng").value=P.png||"si";$("densita").value=P.densita||"normale";$("ora").value=P.ora||"giorno";$("stanze").value=String(P.stanze||0);$("pTrappole").value=P.trappole||"poche";
   $("pSegrete").checked=P.segrete!==false;$("pScendi").checked=P.scendi!==false;
   for(const i of $("pSpeciali").querySelectorAll("input"))i.checked=(P.speciali||[]).includes(i.value);
