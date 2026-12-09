@@ -23,6 +23,7 @@ import java.io.OutputStream;
 /** Vaelgrid: mostra la pagina offline (assets/index.html) in una WebView a tutto schermo. */
 public class MainActivity extends Activity {
     private WebView web;
+    private Server server;
     private ValueCallback<Uri[]> sceltaFile;
     private static final int SCEGLI_FILE = 1;
 
@@ -52,8 +53,11 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        // il tablet fa da Master: gli altri dispositivi della stessa rete aprono l'indirizzo mostrato nel pannello
+        server = new Server(getAssets(), getFilesDir());
+        boolean ok = server.apri();
         if (stato != null) web.restoreState(stato);
-        else web.loadUrl("file:///android_asset/index.html");
+        else web.loadUrl(ok ? "http://127.0.0.1:" + Server.PORTA + "/" : "file:///android_asset/index.html");
     }
 
     @Override
@@ -64,6 +68,9 @@ public class MainActivity extends Activity {
             sceltaFile = null;
         }
     }
+
+    @Override
+    protected void onDestroy() { if (server != null) server.chiudi(); super.onDestroy(); }
 
     @Override
     protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
