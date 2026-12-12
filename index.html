@@ -1204,12 +1204,15 @@ function popola(seed,sizeKey,P,G,M){
   const NN=numNemici(P.nemici);
   if(NN>0){ // esattamente il numero chiesto, a gruppi da 1 a 4 nelle stanze (le guardie del boss contano)
     const cand=R2.shuffle(rooms.filter(r=>r!==entrance&&r!==bossRoom));let resto=NN;
-    let guardie=bossRoom?Math.min(2,NN):0;resto-=guardie;
+    // tipi scelti dal Master per questo edificio: si usano nell'ordine, a gruppi dello stesso tipo
+    const coda=P.nemiciTipi&&P.nemiciTipi.length?P.nemiciTipi.slice():null,nextTipo=()=>coda?coda[0]:R2.pick(G.nemici),
+      quanti=n=>{if(!coda)return n;let c=0;while(c<n&&c<coda.length&&coda[c]===coda[0])c++;return Math.max(1,c);};
+    let guardie=bossRoom&&!coda?Math.min(2,NN):0;resto-=guardie;
     for(let giro=0,mosso=true;resto>0&&mosso&&giro<6;giro++){mosso=false;
-      for(const r of cand){if(resto<=0)break;if(giro>0&&R2.chance(0.4))continue;const tipo=R2.pick(G.nemici);
-        const k=spawn(r,"nemico",tipo.nome,tipo.icon,Math.min(resto,R2.int(1,Math.min(4,1+Math.floor(r.area/12)))));
-        if(k){resto-=k;mosso=true;r.note.push(`Nemici: ${k} × ${tipo.nome}.`);}}}
-    if(resto>0&&entrance&&entrance!==bossRoom){const tipo=R2.pick(G.nemici),k=spawn(entrance,"nemico",tipo.nome,tipo.icon,resto);if(k){resto-=k;entrance.note.push(`Nemici: ${k} × ${tipo.nome}.`);}}
+      for(const r of cand){if(resto<=0)break;if(giro>0&&R2.chance(0.4))continue;const tipo=nextTipo();
+        const k=spawn(r,"nemico",tipo.nome,tipo.icon,quanti(Math.min(resto,R2.int(1,Math.min(4,1+Math.floor(r.area/12))))));
+        if(k){if(coda)coda.splice(0,k);resto-=k;mosso=true;r.note.push(`Nemici: ${k} × ${tipo.nome}.`);}}}
+    if(resto>0&&entrance&&entrance!==bossRoom){for(let g=0;resto>0&&g<12;g++){const tipo=nextTipo(),k=spawn(entrance,"nemico",tipo.nome,tipo.icon,quanti(resto));if(!k)break;if(coda)coda.splice(0,k);resto-=k;entrance.note.push(`Nemici: ${k} × ${tipo.nome}.`);}}
     guardie+=resto>0&&bossRoom?resto:0;
     if(bossRoom&&guardie){const k=spawn(bossRoom,"nemico",G.guardia.nome,G.guardia.icon,guardie);if(k)bossRoom.note.push(`Guardie: ${k}.`);}
   }
@@ -4417,16 +4420,28 @@ function luoghiPedine(){
   const n={};for(const l of out)if(nomi[l.nome]>1){n[l.nome]=(n[l.nome]||0)+1;l.nome+=" "+n[l.nome];}
   return out;
 }
-function addToken(kind){
-  const lu=kind==="pg"?[]:luoghiPedine();
-  if(lu.length<2)return addTokenIn(kind,null);
+// finestra con l'elenco dei luoghi (esterno ed edifici)
+function scegliLuogo(titolo,evidenzia,cb){
+  const lu=luoghiPedine();
   const o=document.createElement("div");o.className="velo";
-  o.innerHTML=`<div class="dialogo"><h3>Dove la metti?</h3><div class="luoghi" style="display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto"></div><div class="riga"><span style="flex:1"></span><button class="sec" data-a="no">Annulla</button></div></div>`;
+  o.innerHTML=`<div class="dialogo"><h3></h3><div class="luoghi" style="display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto"></div><div class="riga"><span style="flex:1"></span><button class="sec" data-a="no">Annulla</button></div></div>`;
+  o.querySelector("h3").textContent=titolo;
   const box=o.querySelector(".luoghi");
-  const corr=lu.find(l=>st.piani[l.piano]&&(st.piani[st.piano||0].gruppo==null?-1:st.piani[st.piano||0].gruppo)===l.g);
-  for(const l of lu){const b=document.createElement("button");b.className="sec";b.textContent=l.nome+(corr===l?" (dove sei ora)":"");b.onclick=()=>{o.remove();addTokenIn(kind,l);};box.appendChild(b);}
+  for(const l of lu){const b=document.createElement("button");b.className="sec";b.textContent=l.nome+(l.g===evidenzia?" (dove sei ora)":"");b.onclick=()=>{o.remove();cb(l);};box.appendChild(b);}
   o.onclick=e=>{if(e.target===o||e.target.closest('[data-a="no"]'))o.remove();};
   document.body.appendChild(o);
+}
+const gruppoDelPiano=i=>{const p=st.piani[i||0];return p&&p.gruppo!=null?p.gruppo:-1;};
+function addToken(kind){
+  if(kind==="pg"||luoghiPedine().length<2)return addTokenIn(kind,null);
+  scegliLuogo("Dove la metti?",gruppoDelPiano(st.piano),l=>addTokenIn(kind,l));
+}
+// sposta una pedina in un altro luogo (esterno o edificio): va al punto di partenza di quel luogo
+function spostaPedinaIn(t,l){
+  if(gruppoDelPiano(t.piano)===l.g)return;
+  const m=st.piani[l.piano].map,pos=(m.start&&m.start[0])||[m.rooms[0].cx,m.rooms[0].cy];
+  t.piano=l.piano;t.x=pos[0];t.y=pos[1];delete t.wx;delete t.wy;
+  renderTokenList();save();drawView();if(typeof inviaPedine==="function")inviaPedine(true);
 }
 function addTokenIn(kind,luogo){
   let x,y,piano=kind==="pg"?0:(st.piano||0);
@@ -4495,16 +4510,27 @@ function renderTokenList(){
   const contaNem=g=>st.tokens.filter(o=>(o.kind==="nemico"||o.kind==="boss")&&gruppoTok(o)===g).length;
   let gPrec=null;
   for(const t of st.tokens.slice().sort((a,b)=>(diviso?gruppoTok(a)-gruppoTok(b):0)||ord.indexOf(a.kind)-ord.indexOf(b.kind))){
-    if(diviso){const g=gruppoTok(t);if(g!==gPrec){gPrec=g;const h=document.createElement("div");h.className="tokGruppo"+(st.tokens.some(o=>o.kind==="pg"&&gruppoTok(o)===g)?"":" m-only");h.textContent=titoloGruppo(g)+" · "+contaNem(g)+" nemici";box.appendChild(h);}}
+    if(diviso){const g=gruppoTok(t);if(g!==gPrec){gPrec=g;const h=document.createElement("div");h.dataset.g=g;h.className="tokGruppo"+(st.tokens.some(o=>o.kind==="pg"&&gruppoTok(o)===g)?"":" m-only");h.textContent=titoloGruppo(g)+" · "+contaNem(g)+" nemici";box.appendChild(h);}}
     const k=kindOf(t),row=document.createElement("div");row.className="tok"+(t.kind!=="pg"?" m-only":"");
     const ti=tokenImg(t);
     row.innerHTML=`<span class="dot${k.shape==="square"?" m":k.shape==="diamond"?" d":""}" style="${ti?"background:none;border:0;":`background:radial-gradient(circle at 35% 30%,${mescola(t.color,-0.35)},${mescola(t.color,-0.8)});border-color:${t.color}`}">${ti?`<img src="${ti.src}" style="width:100%;height:100%;object-fit:contain">`:t.icon?iconSvg(t.icon,t.iconColor):""}</span><span class="kind">${k.label}${st.piani&&st.piani.length>1?"<br><small>"+nomePiano(t.piano||0)+"</small>":""}</span><input type="text"><button class="sec" title="Rimuovi">✕</button>`;
+    if(diviso){row.dataset.g=gruppoTok(t);
+      if(t.kind!=="pg"){
+        const mv=document.createElement("button");mv.className="sec";mv.title="Sposta in un altro luogo";mv.textContent="⇄";mv.onclick=()=>scegliLuogo("Sposta in…",gruppoDelPiano(t.piano),l=>spostaPedinaIn(t,l));row.appendChild(mv);
+        row.draggable=true;row.ondragstart=e=>{e.dataTransfer.setData("text/plain","tok:"+t.id);e.dataTransfer.effectAllowed="move";row.style.opacity=.5;};row.ondragend=()=>{row.style.opacity="";};}
+    }
     const inp=row.querySelector("input");inp.value=tr(t.name);
     const dot=row.querySelector(".dot");dot.title="Cambia icona";dot.onclick=()=>apriSceltaIcona(t);
     inp.oninput=()=>{t.name=inp.value;t.auto=false;save();drawView();};
     row.querySelector("button").onclick=()=>{st.tokens=st.tokens.filter(o=>o!==t);renderTokenList();save();drawView();};
     box.appendChild(row);
   }
+  if(diviso){ // trascinare una pedina su un'intestazione o su una riga di un altro luogo la sposta lì
+    const lu=luoghiPedine(),dest=el=>{const x=el.closest("[data-g]");return x?lu.find(l=>String(l.g)===x.dataset.g):null;};
+    box.ondragover=e=>{if(dest(e.target)){e.preventDefault();e.dataTransfer.dropEffect="move";}};
+    box.ondrop=e=>{const m=/^tok:(\d+)$/.exec(e.dataTransfer.getData("text/plain")||""),l=dest(e.target);if(!m||!l)return;e.preventDefault();
+      const t=st.tokens.find(o=>o.id===+m[1]);if(t&&t.kind!=="pg")spostaPedinaIn(t,l);};
+  }else{box.ondragover=null;box.ondrop=null;}
 }
 
 // ---------- Vista ----------
@@ -4810,7 +4836,7 @@ function drawView(){
     if(!tokenVisible(t))continue;
     const p=tokenScreen(t),k=kindOf(t);
     const ti=tokenImg(t);if(ti)drawTokenImg(ctx,t,k,p,ti);else drawBasetta(ctx,t,k,p);
-    if(t.kind==="nemico"||t.kind==="boss")pulsoNemico(ctx,t,p,!!ti);
+    if(t.kind==="nemico"||t.kind==="boss"||t.kind==="png")pulsoNemico(ctx,t,p,!!ti);
     if(st.mode==="master"&&k.nascosta&&!st.visible[t.y*st.map.W+t.x]){ctx.save();ctx.setLineDash([4,3]);ctx.lineWidth=1.5;ctx.strokeStyle="rgba(255,255,255,0.8)";ctx.beginPath();ctx.arc(p.x,p.y,p.r*1.45,0,Math.PI*2);ctx.stroke();ctx.restore();}
     if(!ti&&!(t.icon&&drawIconaBasetta(ctx,t,p))){
       const parole=(t.name.trim()||"?").split(/\s+/);
@@ -4827,13 +4853,13 @@ function tracciaPedina(ctx,k,x,y,s){ctx.beginPath();
   else if(k.shape==="diamond"){ctx.moveTo(x,y-s*1.15);ctx.lineTo(x+s*1.15,y);ctx.lineTo(x,y+s*1.15);ctx.lineTo(x-s*1.15,y);ctx.closePath();}
   else ctx.arc(x,y,s,0,Math.PI*2);}
 // bordo che pulsa piano attorno ai nemici, per vederli subito sulla mappa (fermo se le animazioni sono spente)
-const haNemiciVisibili=()=>st.tokens.some(t=>(t.kind==="nemico"||t.kind==="boss")&&tokenVisible(t));
+const haNemiciVisibili=()=>st.tokens.some(t=>(t.kind==="nemico"||t.kind==="boss"||t.kind==="png")&&tokenVisible(t));
 function pulsoNemico(ctx,t,p,img){
-  const on=animAccese(),f=on?0.5+0.5*Math.sin(performance.now()/1000*2.6+t.id):0.5,boss=t.kind==="boss",col=t.contorno||(boss?"#ffcc33":"#ff2a1f");
+  const on=animAccese(),f=on?0.5+0.5*Math.sin(performance.now()/1000*2.6+t.id):0.5,boss=t.kind==="boss",png=t.kind==="png",col=t.contorno||(png?"#ffffff":boss?"#ffcc33":"#ff2a1f");
   const r=p.r*(img?(boss?1.5:1.3):1.08)+p.r*0.12+f*p.r*0.12;
   ctx.save();ctx.globalAlpha=0.6+0.4*f;ctx.shadowColor=col;ctx.shadowBlur=p.r*(0.7+0.8*f);ctx.strokeStyle=col;ctx.lineWidth=Math.max(3,p.r*0.22);
   ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();
-  ctx.shadowBlur=0;ctx.globalAlpha=0.9;ctx.strokeStyle="#fff";ctx.lineWidth=Math.max(1,p.r*0.05);ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();ctx.restore();
+  ctx.shadowBlur=0;ctx.globalAlpha=0.9;ctx.strokeStyle=png?"#8fa3b8":"#fff";ctx.lineWidth=Math.max(1,p.r*0.05);ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();ctx.restore();
 }
 function drawBasetta(ctx,t,k,p){const r=p.r,x=p.x,y=p.y,boss=t.kind==="boss",pg=t.kind==="pg";
   // ombra a terra: la basetta poggia sulla mappa
@@ -5253,7 +5279,10 @@ function creaLuoghi(seed,tipo){
       const adj=[[0,1],[0,-1],[1,0],[-1,0]].map(([dx,dy])=>[x+dx,y+dy]).find(([ax,ay])=>ax>=b.x&&ax<b.x+b.w&&ay>=b.y&&ay<b.y+b.h);
       b.porta={x,y,ex:adj?adj[0]:null,ey:adj?adj[1]:null};}
     const predef=new Set(m.ingressi.map(g=>g.b.i)),RB=makeRng(seed+"|interni");
-    const bossB=P.boss&&m.ingressi.length?RB.pick(m.ingressi).b.i:-1;
+    const bossAuto=P.boss&&m.ingressi.length?RB.pick(m.ingressi).b.i:-1;
+    // boss scelto dal Master (edificio e piano); b:null = nessun boss; se l'edificio scelto non è visitabile si torna alla scelta automatica
+    const bossMod=mod.boss&&(mod.boss.b==null||m.tetti[mod.boss.b]&&(predef.has(mod.boss.b)||mod.aggiunti.includes(mod.boss.b))&&!mod.tolti.includes(mod.boss.b))?mod.boss:null;
+    const bossB=!P.boss?-1:bossMod?(bossMod.b==null?-1:bossMod.b):bossAuto;
     const nTot=numNemici(P.nemici),nemDef=nTot?Math.max(1,Math.round(nTot/3)):0;
     const maxP=Math.max(1,Math.min(4,+$("piani").value||1));
     for(const b of m.tetti){
@@ -5267,9 +5296,13 @@ function creaLuoghi(seed,tipo){
       const testo=(ruolo.testo||[])[0]||"";
       if(mod.tolti.includes(b.i)||!b.porta){room.desc=testo+" Chiuso: non si entra.";continue;}
       const nF=mod.piani[b.i]||makeRng(seed+"|interni|"+b.i).int(1,maxP),base=nodi.length,piani=[];
-      const nemTot=mod.nemici[b.i]!=null?mod.nemici[b.i]:nemDef; // nemici dell'edificio, divisi tra i piani (piano terra per primo)
+      const lista=o=>Object.entries(o||{}).flatMap(([nome,n])=>{const g=tipiNemici(gk,G0).find(x=>x.nome===nome);return g?Array(Math.max(0,n)).fill(g):[];});
+      const tm=mod.tipi[b.i],tmArr=Array.isArray(tm)?tm:(tm?[tm]:null);   // tipi scelti: uno per piano (le vecchie scelte stanno tutte al piano terra)
+      const perPiano=tmArr&&tmArr.some(o=>o&&Object.values(o).some(n=>n>0))?Array.from({length:nF},(_,f)=>lista(tmArr[f])):null;
+      const nemTot=mod.nemici[b.i]!=null?mod.nemici[b.i]:nemDef;
       // lato della porta (dall'interno verso la strada) e, negli edifici grandi, una seconda porta su un altro lato
       const latoDi=pp=>pp.ex==null?0:Math.max(0,LATI.findIndex(([dx,dy])=>dx===pp.x-pp.ex&&dy===pp.y-pp.ey));
+      b.bossPiano=b.i===bossB?Math.min(nF-1,bossMod&&bossMod.f!=null?bossMod.f:nF-1):null;
       b.porta2=null;const R2p=makeRng(seed+"|porta2|"+b.i);
       if(b.w*b.h>=12&&R2p.chance(0.5)){const occE=new Set(m.props.map(o=>o.y*W+o.x)),c=[];
         for(let k=0;k<b.w;k++){c.push([b.x+k,b.y-1,b.x+k,b.y]);c.push([b.x+k,b.y+b.h,b.x+k,b.y+b.h-1]);}
@@ -5282,7 +5315,7 @@ function creaLuoghi(seed,tipo){
       for(let f=0;f<nF;f++){
         const sd=semeLuogo(seed+"|ed"+b.i+"|"+f,"b"+b.i+"f"+f);
         const ns=stanzePerEdificio(P,b.chiave,makeRng(sd+"|stanze"),f);
-        const Pi={...P,speciali:f===0&&!ns?[b.chiave]:[],custom:[],boss:b.i===bossB&&f===nF-1,nemici:String(Math.floor(nemTot/nF)+(f<nemTot%nF?1:0)),scendi:false,interno:true};
+        const Pi={...P,png:mod.png[b.i]==="no"?"no":P.png,speciali:f===0&&!ns?[b.chiave]:[],custom:[],boss:b.i===bossB&&f===Math.min(nF-1,bossMod&&bossMod.f!=null?bossMod.f:nF-1),nemici:String(perPiano?perPiano[f].length:Math.floor(nemTot/nF)+(f<nemTot%nF?1:0)),nemiciTipi:perPiano?perPiano[f]:null,scendi:false,interno:true};
         // piano terra sempre con la pianta compatta, girata come l'edificio vero: le porte tornano con l'esterno
         const mi=f===0?generateInterno(sd,{...Pi,speciali:[]},G1,ns||makeRng(sd+"|stanze").int(3,5),b.chiave,lati):ns?generateInterno(sd,Pi,G1,ns,null):generateEdificio(sd,"piccolo",Pi,G1);mi.seed=sd;mi.title=ruolo.nome;piani.push(mi);
         nuovo(mi,ruolo.nome+(nF>1?" · "+(f===0?"piano terra":f+"° piano"):""),b.i,"b"+b.i+"f"+f);
@@ -5315,7 +5348,7 @@ function creaLuoghi(seed,tipo){
 }
 
 // scelte del Master sugli edifici delle mappe all'aperto (si salvano con la partita)
-const modEdifici=()=>{const m=JSON.parse(JSON.stringify(st.modEdifici||{}));for(const k of ["aggiunti","tolti"])m[k]=m[k]||[];for(const k of ["porte","ruoli","piani","varianti","nemici"])m[k]=m[k]||{};return m;};
+const modEdifici=()=>{const m=JSON.parse(JSON.stringify(st.modEdifici||{}));for(const k of ["aggiunti","tolti"])m[k]=m[k]||[];for(const k of ["porte","ruoli","piani","varianti","nemici","tipi","png"])m[k]=m[k]||{};return m;};
 // seme di un luogo, con la variante scelta dal Master («Rigenera questo piano»)
 const semeLuogo=(base,chiave)=>{const v=st.modEdifici&&st.modEdifici.varianti&&st.modEdifici.varianti[chiave];return v?base+"|v"+v:base;};
 // tutti gli edifici del gioco (città e scenari), per i locali scelti dal menu Tipo
@@ -5324,15 +5357,52 @@ const ruoliEdifici=(gk,tipo=$("tipo").value)=>{const sc=SCENARI[tipo]?cfgScenari
   return {...(sc.soloRuoli?{}:{...TIPI_EXTRA.quartiere.base,...(TIPI_EXTRA.quartiere.perGioco[gk]||{}),...(EDIFICI_NATURA[gk]||{})}),...(sc.ruoli||{}),...(sc.edifici||{})};};
 // rifà le mappe tenendo pedine, nebbia, porte e piano mostrato
 function ricostruisciLuoghi(rifai){
-  // rifai = numero di un edificio i cui interni cambiano: le sue pedine (nemici, PNG, boss) vengono rifatte
-  const re=rifai!=null?new RegExp("^b"+rifai+"f\\d+$"):null,dentro=t=>re&&t.kind!=="pg"&&re.test((st.piani[t.piano||0]||{}).chiave||"");
-  if(re)st.tokens=st.tokens.filter(t=>!dentro(t));
+  // rifai = [{g:edificio,k:[tipi di pedina]}]: le pedine di quei tipi, in quegli edifici, vengono rifatte; le altre restano come sono
+  const regs=(rifai||[]).map(x=>({re:new RegExp("^b"+x.g+"f\\d+$"),k:x.k})),
+    chiaveDi=t=>(st.piani[t.piano||0]||{}).chiave||"",dentro=t=>regs.some(r=>r.k.includes(t.kind)&&r.re.test(chiaveDi(t)));
+  if(regs.length)st.tokens=st.tokens.filter(t=>!dentro(t));
   const d=datiPartita(),v={...st.view};
   ripristina({...d,pianoChiave:st.piani[st.piano].chiave});
-  if(re){const conta={};for(const t of st.tokens){const m=/^(.*) (\d+)$/.exec(t.name||"");if(m)conta[m[1]]=Math.max(conta[m[1]]||0,+m[2]);}
-    st.piani.forEach((pp,i)=>{if(!re.test(pp.chiave||""))return;for(const s of pp.map.spawns){conta[s.name]=(conta[s.name]||0)+1;
+  if(regs.length){const conta={};for(const t of st.tokens){const m=/^(.*) (\d+)$/.exec(t.name||"");if(m)conta[m[1]]=Math.max(conta[m[1]]||0,+m[2]);}
+    st.piani.forEach((pp,i)=>{for(const s of pp.map.spawns){if(!regs.some(r=>r.k.includes(s.kind)&&r.re.test(pp.chiave||"")))continue;conta[s.name]=(conta[s.name]||0)+1;
       const t=makeToken(s.kind,s.kind==="boss"?s.name:`${s.name} ${conta[s.name]}`,s.x,s.y,s.icon);t.piano=i;st.tokens.push(t);}});}
   st.view=v;buildLayers();composeView();renderKey();renderPiani();renderTokenList();save();drawView();
+}
+// finestra con i tipi di nemico dell'ambientazione: per ognuno si sceglie quanti
+// tutti i nemici scelti per un'ambientazione: quelli dell'avventura e poi le creature delle liste delle pedine
+function tipiNemici(gk,G){
+  const out=[],usati=new Set();
+  for(const n of G.nemici){out.push({nome:n.nome,icon:n.icon,gruppo:"Avversari di questa avventura"});usati.add(n.icon);}
+  for(const [gr,sl] of (PEDINE_GIOCO[gk]||PEDINE_GIOCO.fantasy).slice(2))for(const k of sl.split(" "))if(ICONE[k]&&!usati.has(k)){usati.add(k);out.push({nome:nomeOggetto(k),icon:k,gruppo:gr});}
+  return out;
+}
+const nomeDelPiano=f=>f===0?"Piano terra":f+"° piano";
+function scegliTipiNemici(att,nF,fatto){
+  const G=gioco(),tipi=tipiNemici(giocoAttuale(),G);
+  const qs=Array.from({length:nF},(_,f)=>{const src=Array.isArray(att)?att[f]:(f===0?att:null),q={};for(const t of tipi)q[t.nome]=src&&src[t.nome]||0;return q;});
+  let pf=0;
+  const o=document.createElement("div");o.className="velo";o.style.zIndex=10001;
+  o.innerHTML=`<div class="dialogo"><h3>Quali nemici?</h3><div class="schede" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px"></div><input type="search" class="cerca" placeholder="Cerca (es. drago, lupo, robot)" style="width:100%;margin-bottom:6px"><div class="tn" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto"></div>
+    <div class="riga"><span class="tot" style="font-weight:700"></span><span style="flex:1"></span><button class="sec" data-a="caso">A caso</button><button class="sec" data-a="no">Annulla</button><button data-a="ok">Conferma</button></div></div>`;
+  const box=o.querySelector(".tn"),tot=o.querySelector(".tot"),cerca=o.querySelector(".cerca"),schede=o.querySelector(".schede");
+  const somma=q=>Object.values(q).reduce((a,b)=>a+b,0);
+  const agg=()=>{const q=qs[pf];tot.textContent=nF>1?`${nomeDelPiano(pf)}: ${somma(q)} · Totale edificio: ${qs.reduce((a,x)=>a+somma(x),0)}`:"Totale: "+somma(q);
+    for(const r of box.querySelectorAll("[data-n]"))r.querySelector(".n").textContent=q[r.dataset.n];
+    [...schede.children].forEach((b,f)=>{b.className=f===pf?"":"sec";b.textContent=nomeDelPiano(f)+(somma(qs[f])?` (${somma(qs[f])})`:"");});};
+  const disegna=()=>{const q=qs[pf];box.innerHTML="";const f=cerca.value.trim().toLowerCase();let gr=null;
+    for(const t of tipi){if(f&&!tr(t.nome).toLowerCase().includes(f)&&!t.icon.includes(f)&&!(q[t.nome]>0))continue;
+      if(t.gruppo!==gr){gr=t.gruppo;const h=document.createElement("h4");h.style.cssText="margin:8px 0 2px;font-size:12px;opacity:.7;text-transform:uppercase";h.textContent=gr;box.appendChild(h);}
+      const r=document.createElement("div");r.dataset.n=t.nome;r.style.cssText="display:flex;align-items:center;gap:8px";
+      r.innerHTML=`<span style="width:34px;height:34px;display:inline-flex">${iconSvg(t.icon)}</span><span style="flex:1"></span><button class="sec m">−</button><b class="n" style="min-width:24px;text-align:center"></b><button class="sec p">+</button>`;
+      r.children[1].textContent=tr(t.nome);
+      r.querySelector(".m").onclick=()=>{q[t.nome]=Math.max(0,q[t.nome]-1);agg();};r.querySelector(".p").onclick=()=>{q[t.nome]=Math.min(30,q[t.nome]+1);agg();};box.appendChild(r);}
+    agg();};
+  if(nF>1)for(let f=0;f<nF;f++){const b=document.createElement("button");b.className="sec";b.onclick=()=>{pf=f;disegna();};schede.appendChild(b);}
+  cerca.oninput=disegna;disegna();
+  o.onclick=e=>{const b=e.target.closest("[data-a]");if(!b&&e.target!==o)return;const a=b?b.dataset.a:"no";
+    if(a==="ok"){o.remove();fatto(qs.some(q=>somma(q))?qs.map(q=>Object.fromEntries(Object.entries(q).filter(([,n])=>n>0))):null);}
+    else if(a==="caso"){o.remove();fatto(null);}else o.remove();};
+  document.body.appendChild(o);
 }
 function menuEdificio(i){
   const b=st.piani[0].map.tetti[i],gk=giocoAttuale(),pool=ruoliEdifici(gk);if(!b)return;
@@ -5340,7 +5410,10 @@ function menuEdificio(i){
   o.innerHTML=`<div class="dialogo"><h3></h3>
     <label>Tipo di edificio <select id="meTipo"><option value="">Edificio qualsiasi</option>${Object.entries(pool).map(([k,r])=>`<option value="${k}">${r.nome}</option>`).join("")}</select></label>
     <label class="check" style="margin-top:8px"><input type="checkbox" id="meEntra"> Si può entrare</label>
-    <label>Nemici nell'interno <input type="number" id="meNemici" min="0" max="30" step="1" inputmode="numeric" style="width:70px"></label>
+    <input type="hidden" id="meNemici">
+    <label>Persone (PNG) nell'interno <select id="mePng"><option value="">Automatiche (come il tipo di locale)</option><option value="no">Nessuna</option></select></label>
+    <label id="meBossL" style="display:none">Boss <select id="meBoss"></select></label>
+    <div style="margin:6px 0"><button class="sec" id="meTipiBtn">Nemici dell'interno…</button><div id="meTipiTxt" style="font-size:12px;opacity:.85;margin-top:4px"></div></div>
     <label>Piani dell'interno <select id="mePiani"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
     <div class="riga">
       <button class="sec" data-a="porta">Sposta ingresso</button>${b.entra?'<button class="sec" data-a="apri">Apri interno</button>':""}
@@ -5348,17 +5421,46 @@ function menuEdificio(i){
   o.querySelector("h3").textContent=b.entra||b.predef?(b.nome||"Edificio"):(pool[b.chiave]?pool[b.chiave].nome:"Edificio");
   const sel=o.querySelector("#meTipo"),chk=o.querySelector("#meEntra"),np=o.querySelector("#mePiani");
   sel.value=b.chiave||"";chk.checked=!!b.entra;np.value=String(b.piani||1);
-  const nn=o.querySelector("#meNemici"),mod0=modEdifici(),nTot0=numNemici($("pNemici").value);nn.value=String(mod0.nemici[i]!=null?mod0.nemici[i]:(nTot0?Math.max(1,Math.round(nTot0/3)):0));
-  const aggiornaPiani=()=>{np.disabled=!chk.checked;nn.disabled=!chk.checked;};chk.onchange=aggiornaPiani;aggiornaPiani();
+  const nn=o.querySelector("#meNemici"),mod0=modEdifici(),nTot0=numNemici($("pNemici").value);nn.value=String(mod0.nemici[i]!=null?mod0.nemici[i]:(nTot0?Math.max(1,Math.round(nTot0/3)):0));const nn0=nn.value;
+  const arr0=mod0.tipi[i]?(Array.isArray(mod0.tipi[i])?mod0.tipi[i]:[mod0.tipi[i]]):null;
+  let tipi=arr0&&arr0.some(o=>o&&Object.values(o).some(n=>n>0))?arr0.map(o=>({...o})):null;
+  const txt=o.querySelector("#meTipiTxt"),tipiBtn=o.querySelector("#meTipiBtn");
+  const mostraTipi=()=>{if(tipi){const parti=tipi.map((o,f)=>[f,Object.entries(o||{}).filter(([,n])=>n>0).map(([k,n])=>n+" × "+tr(k)).join(", ")]).filter(x=>x[1]);
+      nn.value=String(tipi.reduce((a,o)=>a+Object.values(o||{}).reduce((x,y)=>x+y,0),0));
+      txt.innerHTML="";for(const [f,t] of parti){const d=document.createElement("div");d.textContent=(tipi.length>1?nomeDelPiano(f)+": ":"")+t;txt.appendChild(d);}}
+    else txt.textContent="Scelti a caso (circa "+nn.value+")";nn.readOnly=!!tipi;};
+  nn.oninput=()=>{if(tipi){tipi=null;mostraTipi();}};
+  tipiBtn.onclick=e=>{e.stopPropagation();scegliTipiNemici(tipi,chk.checked?+np.value:1,v=>{tipi=v;mostraTipi();});};
+  mostraTipi();
+  // boss: se la sala del boss è attiva si sceglie in quale piano di questo edificio sta (o se sta altrove)
+  const bossSel=o.querySelector("#meBoss"),bossL=o.querySelector("#meBossL"),haBoss=$("pBoss").checked;
+  const bossAtt=b.bossPiano!=null?b.bossPiano:-1;
+  const riempiBoss=()=>{const nf=chk.checked?+np.value:1;bossSel.innerHTML=`<option value="-1">${bossAtt>=0?"Nessun boss":"Non qui"}</option>`+Array.from({length:nf},(_,f)=>`<option value="${f}">${nomeDelPiano(f)}</option>`).join("");
+    bossSel.value=String(bossAtt>=0&&bossAtt<nf?bossAtt:-1);};
+  o.querySelector("#mePng").value=mod0.png[i]==="no"?"no":"";
+  const aggiornaPiani=()=>{np.disabled=!chk.checked;nn.disabled=!chk.checked;tipiBtn.disabled=!chk.checked;bossL.style.display=haBoss&&chk.checked?"":"none";riempiBoss();};
+  np.addEventListener("change",riempiBoss);chk.onchange=aggiornaPiani;aggiornaPiani();
   const applica=()=>{
-    const mod=modEdifici(),k=sel.value;
+    const mod=modEdifici(),k=sel.value,entraPrima=!!b.entra;
+    const sigL=m=>JSON.stringify([m.ruoli[i]||null,m.piani[i]||null,m.tolti.includes(i),m.aggiunti.includes(i)]),sigN=m=>JSON.stringify([m.tipi[i]||null,m.tipi[i]?null:(m.nemici[i]!=null?m.nemici[i]:+nn0)]),sigB=m=>JSON.stringify(m.boss||null),sigP=m=>m.png[i]||null;
+    const P0=sigP(mod),pv=o.querySelector("#mePng").value;
+    const L0=sigL(mod),N0=sigN(mod),B0=sigB(mod);
     if(k)mod.ruoli[i]=k;else delete mod.ruoli[i];
+    const regs=[],aggiungi=(g,kk)=>{let r=regs.find(x=>x.g===g);if(!r)regs.push(r={g,k:[]});for(const x of kk)if(!r.k.includes(x))r.k.push(x);};
     if(chk.checked){
       if(!b.predef&&!mod.aggiunti.includes(i))mod.aggiunti.push(i);
       mod.tolti=mod.tolti.filter(z=>z!==i);
       mod.piani[i]=+np.value;mod.nemici[i]=Math.max(0,Math.min(30,parseInt(nn.value,10)||0));
+      if(tipi)mod.tipi[i]=tipi;else delete mod.tipi[i];
+      if(pv)mod.png[i]=pv;else delete mod.png[i];
+      if(haBoss){const bv=+bossSel.value;if(bv>=0)mod.boss={b:i,f:bv};else if(bossAtt>=0)mod.boss={b:null};}
     }else if(!mod.tolti.includes(i))mod.tolti.push(i);
-    st.modEdifici=mod;ricostruisciLuoghi(i);
+    // si rifanno solo le pedine toccate dalle modifiche: se non cambia niente, quelle messe a mano restano dove sono
+    if(sigL(mod)!==L0||entraPrima!==chk.checked)aggiungi(i,["nemico","boss","png","segnalino"]);
+    else{if(sigN(mod)!==N0)aggiungi(i,["nemico","boss"]);if(sigP(mod)!==P0)aggiungi(i,["png"]);}
+    if(sigB(mod)!==B0){aggiungi(i,["boss"]);for(const t of st.tokens)if(t.kind==="boss"){const g=st.piani[t.piano||0].gruppo;if(g!=null)aggiungi(g,["boss"]);}}
+    if(!regs.length)return;
+    st.modEdifici=mod;ricostruisciLuoghi(regs);
     const nb=st.piani[0].map.tetti[i];
     if(chk.checked&&!nb.porta){st.spostaPorta=i;avviso("Questo edificio non ha un accesso: tocca la casella dove vuoi l'ingresso.");}
   };
