@@ -122,6 +122,7 @@ body.oggetti #editor{display:flex}body.giocatori #editor{display:none}
 .hint{font-size:12px;opacity:.75;margin:4px 0}.rigaPacchetto{display:flex;align-items:center;gap:6px;margin:4px 0}.rigaPacchetto span{flex:1;font-size:13px}.rigaPacchetto button{width:auto;padding:2px 10px;margin:0}
 #paginaCrediti p{margin:4px 0}#paginaCrediti a{color:#9fd0ff}#paginaCrediti small{opacity:.75}
 #paginaCrediti .chiudi{display:block;margin:18px auto 0}
+.tokGruppo{margin:10px 0 4px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;opacity:.75;border-bottom:1px solid rgba(255,255,255,.2)}
 </style>
 </head>
 <body>
@@ -183,7 +184,7 @@ body.oggetti #editor{display:flex}body.giocatori #editor{display:none}
         <label>Densità
           <select id="densita"><option value="rada">Rada</option><option value="normale" selected>Normale</option><option value="fitta">Fitta</option></select>
         </label>
-        <label title="Quanti nemici mettere sulla mappa (boss escluso). Poi puoi rinominarli e cambiarne l'icona nella lista delle pedine.">Nemici
+        <label title="Quanti nemici mettere sulla mappa (boss escluso). Nelle mappe all'aperto sono quelli all'esterno: per gli edifici in cui si entra scegli i nemici toccando l'edificio. Poi puoi rinominarli e cambiarne l'icona nella lista delle pedine.">Nemici
           <input type="number" id="pNemici" min="0" max="60" step="1" value="8" inputmode="numeric">
         </label>
         <label title="Persone non ostili messe dove hanno senso: osti e avventori nelle taverne, passanti per strada.">PNG di contorno
@@ -4408,12 +4409,40 @@ function makeToken(kind,name,x,y,icon){
   return{id:st.nextId++,kind,name:name||`${KINDS[kind].label} ${n}`,icon:icon===undefined?defaultIcon(kind):icon,
     color:kind==="pg"?PG_COLORI[(n-1)%PG_COLORI.length]:KINDS[kind].color,x,y};
 }
+// luoghi dove si può mettere una pedina: l'esterno e ogni edificio in cui si entra (con il primo piano di ciascuno)
+function luoghiPedine(){
+  const out=[],visti=new Set(),nomi={};
+  st.piani.forEach((p,i)=>{const g=p.gruppo==null?-1:p.gruppo;if(visti.has(g))return;visti.add(g);out.push({g,piano:i,nome:g<0?"Esterno":(p.map.title||"Edificio")});});
+  for(const l of out)nomi[l.nome]=(nomi[l.nome]||0)+1;
+  const n={};for(const l of out)if(nomi[l.nome]>1){n[l.nome]=(n[l.nome]||0)+1;l.nome+=" "+n[l.nome];}
+  return out;
+}
 function addToken(kind){
-  let x,y;
+  const lu=kind==="pg"?[]:luoghiPedine();
+  if(lu.length<2)return addTokenIn(kind,null);
+  const o=document.createElement("div");o.className="velo";
+  o.innerHTML=`<div class="dialogo"><h3>Dove la metti?</h3><div class="luoghi" style="display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto"></div><div class="riga"><span style="flex:1"></span><button class="sec" data-a="no">Annulla</button></div></div>`;
+  const box=o.querySelector(".luoghi");
+  const corr=lu.find(l=>st.piani[l.piano]&&(st.piani[st.piano||0].gruppo==null?-1:st.piani[st.piano||0].gruppo)===l.g);
+  for(const l of lu){const b=document.createElement("button");b.className="sec";b.textContent=l.nome+(corr===l?" (dove sei ora)":"");b.onclick=()=>{o.remove();addTokenIn(kind,l);};box.appendChild(b);}
+  o.onclick=e=>{if(e.target===o||e.target.closest('[data-a="no"]'))o.remove();};
+  document.body.appendChild(o);
+}
+function addTokenIn(kind,luogo){
+  let x,y,piano=kind==="pg"?0:(st.piano||0);
+  if(luogo&&luogo.piano!==undefined){
+    const cur=st.piani[st.piano||0],gc=cur.gruppo==null?-1:cur.gruppo;
+    if(gc!==luogo.g){piano=luogo.piano;const m=st.piani[piano].map,pos=(m.start&&m.start[0])||[m.rooms[0].cx,m.rooms[0].cy];[x,y]=pos;}
+  }
+  return aggiungiPedina(kind,x,y,piano);
+}
+function aggiungiPedina(kind,x,y,piano){
   if(kind==="pg"){const cells=entranceCells(),n=st.tokens.filter(t=>t.kind==="pg").length;[x,y]=cells[n%cells.length];}
-  else{const w=screenToWorld(st.vw/2,st.vh/2);x=Math.max(0,Math.min(st.map.W-1,Math.floor(w.x/C)));y=Math.max(0,Math.min(st.map.H-1,Math.floor((w.y-BAND)/C)));}
+  else if(x===undefined){const w=screenToWorld(st.vw/2,st.vh/2);x=Math.max(0,Math.min(st.map.W-1,Math.floor(w.x/C)));y=Math.max(0,Math.min(st.map.H-1,Math.floor((w.y-BAND)/C)));}
   const name=kind==="nemico"?`${gioco().nemici[0].nome} ${st.tokens.filter(t=>t.kind==="nemico").length+1}`:"";
-  const t=makeToken(kind,name,x,y);t.auto=true;t.piano=kind==="pg"?0:(st.piano||0);st.tokens.push(t);renderTokenList();save();drawView();
+  const t=makeToken(kind,name,x,y);t.auto=true;t.piano=piano;st.tokens.push(t);
+  if(kind!=="pg"&&piano!==(st.piano||0))vaiPiano(piano);
+  renderTokenList();save();drawView();
   if(kind==="pg"&&st.piano)vaiPiano(0);
   if(kind!=="pg")apriSceltaIcona(t);
 }
@@ -4431,9 +4460,9 @@ function apriSceltaIcona(t){
     COLORI.map(c=>`<button class="sw${att===c?" sel":""}" data-v="${c}" style="background:${c}" title="${c}"></button>`).join("")+
     `<input type="color" value="${att&&/^#[0-9a-f]{6}$/i.test(att)?att:"#ffffff"}" title="Altro colore"></div>`;
   const colori=pk.querySelector(".colori");
-  const mostraColori=()=>{colori.innerHTML=riga("Colore pedina",t.color,0,false)+riga("Colore icona",t.iconColorUtente||null,1,true);
-    const [r1,r2]=colori.children,applica=(i,v)=>{if(i===0)t.color=v||t.color;else{t.iconColorUtente=v||null;t.iconColor=v||null;}renderTokenList();save();drawView();mostraColori();disegna();};
-    for(const [i,r] of [[0,r1],[1,r2]]){for(const b of r.querySelectorAll(".sw"))b.onclick=()=>applica(i,b.dataset.v);r.querySelector("input").onchange=e=>applica(i,e.target.value);}};
+  const mostraColori=()=>{colori.innerHTML=riga("Colore pedina",t.color,0,false)+riga("Colore icona",t.iconColorUtente||null,1,true)+riga("Contorno del disegno",t.contorno||null,2,true);
+    const [r1,r2,r3]=colori.children,applica=(i,v)=>{if(i===0)t.color=v||t.color;else if(i===1){t.iconColorUtente=v||null;t.iconColor=v||null;}else t.contorno=v||null;renderTokenList();save();drawView();mostraColori();disegna();};
+    for(const [i,r] of [[0,r1],[1,r2],[2,r3]]){for(const b of r.querySelectorAll(".sw"))b.onclick=()=>applica(i,b.dataset.v);r.querySelector("input").onchange=e=>applica(i,e.target.value);}};
   // solo le pedine dell'ambientazione, divise per gruppo; la ricerca trova anche le altre
   const usate=new Set(),lista=l=>l.filter(k=>ICONE[k]&&!usate.has(k)&&usate.add(k));
   const gruppi=[["Avversari di questa avventura",lista([...G.nemici.map(n=>n.icon),G.guardia.icon,G.boss.icon])],
@@ -4451,14 +4480,22 @@ function apriSceltaIcona(t){
     grid.innerHTML=q?sezT+(fazioni.flatMap(g=>g[1]).filter(fq).map(cellaF).join("")+[...gruppi.flatMap(g=>g[1]),...altre].filter(f).map(cella).join(""))||"<h4>Nessuna icona trovata</h4>"
       :cella("")+sezT+gruppi.slice(0,1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+fazioni.map(([n,l])=>`<h4>${n}</h4>`+l.map(cellaF).join("")).join("")
       +gruppi.slice(1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+`<h4 style="opacity:.7">Cerca sopra per le icone delle altre ambientazioni e gli oggetti</h4>`;
-    for(const el of grid.querySelectorAll(".ic"))el.onclick=()=>{if(el.dataset.tk!==undefined){t.imgk=el.dataset.tk||false;pk.classList.remove("open");renderTokenList();save();drawView();return;}delete t.imgk;t.icon=el.dataset.k||null;t.iconColor=el.dataset.c||t.iconColorUtente||null;
+    for(const el of grid.querySelectorAll(".ic"))el.onclick=()=>{if(el.dataset.tk!==undefined){t.imgk=el.dataset.tk||false;pk.classList.remove("open");renderTokenList();save();drawView();return;}t.imgk=false;t.icon=el.dataset.k||null;t.iconColor=el.dataset.c||t.iconColorUtente||null;
       if(t.auto&&t.icon){const nem=G.nemici.find(n=>n.icon===t.icon),num=(t.name.match(/\d+$/)||[""])[0];t.name=(el.dataset.n||(nem?nem.nome:nomeOggetto(t.icon)))+(num?" "+num:"");}pk.classList.remove("open");renderTokenList();save();drawView();};};
   inp.value="";inp.oninput=disegna;disegna();mostraColori();pk.classList.add("open");
 }
 function renderTokenList(){
   const box=$("tokList");box.innerHTML="";
   const ord=Object.keys(KINDS);
-  for(const t of st.tokens.slice().sort((a,b)=>ord.indexOf(a.kind)-ord.indexOf(b.kind))){
+  const gruppoTok=t=>{const p=st.piani&&st.piani[t.piano||0];return p&&p.gruppo!=null?p.gruppo:-1;};
+  const diviso=st.piani&&st.piani.some(p=>p.gruppo!=null);
+  const gruppiIds=diviso?[...new Set(st.piani.filter(p=>p.gruppo!=null).map(p=>p.gruppo))].sort((a,b)=>a-b):[];
+  const nomeBase=g=>{const p=st.piani.find(q=>q.gruppo===g);return p?(p.map.title||"Edificio"):"Edificio";};
+  const titoloGruppo=g=>{if(g<0)return "Esterno";const n=nomeBase(g),uguali=gruppiIds.filter(x=>nomeBase(x)===n);return uguali.length>1?n+" "+(uguali.indexOf(g)+1):n;};
+  const contaNem=g=>st.tokens.filter(o=>(o.kind==="nemico"||o.kind==="boss")&&gruppoTok(o)===g).length;
+  let gPrec=null;
+  for(const t of st.tokens.slice().sort((a,b)=>(diviso?gruppoTok(a)-gruppoTok(b):0)||ord.indexOf(a.kind)-ord.indexOf(b.kind))){
+    if(diviso){const g=gruppoTok(t);if(g!==gPrec){gPrec=g;const h=document.createElement("div");h.className="tokGruppo"+(st.tokens.some(o=>o.kind==="pg"&&gruppoTok(o)===g)?"":" m-only");h.textContent=titoloGruppo(g)+" · "+contaNem(g)+" nemici";box.appendChild(h);}}
     const k=kindOf(t),row=document.createElement("div");row.className="tok"+(t.kind!=="pg"?" m-only":"");
     const ti=tokenImg(t);
     row.innerHTML=`<span class="dot${k.shape==="square"?" m":k.shape==="diamond"?" d":""}" style="${ti?"background:none;border:0;":`background:radial-gradient(circle at 35% 30%,${mescola(t.color,-0.35)},${mescola(t.color,-0.8)});border-color:${t.color}`}">${ti?`<img src="${ti.src}" style="width:100%;height:100%;object-fit:contain">`:t.icon?iconSvg(t.icon,t.iconColor):""}</span><span class="kind">${k.label}${st.piani&&st.piani.length>1?"<br><small>"+nomePiano(t.piano||0)+"</small>":""}</span><input type="text"><button class="sec" title="Rimuovi">✕</button>`;
@@ -4823,6 +4860,7 @@ function tokenImg(t){
 function drawTokenImg(ctx,t,k,p,im){const r=p.r*(t.kind==="boss"?1.5:1.3);
   ctx.save();ctx.fillStyle="rgba(0,0,0,0.38)";if(ctx.filter!==undefined)ctx.filter=`blur(${Math.max(2,r*0.16)}px)`;ctx.beginPath();ctx.ellipse(p.x+r*0.1,p.y+r*0.3,r*0.98,r*0.9,0,0,6.283);ctx.fill();ctx.restore();
   ctx.drawImage(im,p.x-r,p.y-r,2*r,2*r);
+  if(t.contorno){ctx.save();ctx.strokeStyle=t.contorno;ctx.lineWidth=Math.max(2.5,r*0.13);ctx.shadowColor="rgba(0,0,0,0.6)";ctx.shadowBlur=3;ctx.beginPath();ctx.arc(p.x,p.y,r*0.96,0,6.283);ctx.stroke();ctx.restore();}
   if(t.kind==="boss"){ctx.save();ctx.strokeStyle="#f1c40f";ctx.lineWidth=Math.max(1.5,r*0.07);ctx.beginPath();ctx.arc(p.x,p.y,r*1.04,0,6.283);ctx.stroke();ctx.restore();}}
 const TK_NOMI={tk_artefice:"Artefice",tk_barbaro:"Barbaro",tk_bardo:"Bardo",tk_chierico:"Chierico",tk_druido:"Druido",tk_guerriero:"Guerriero",tk_monaco:"Monaco",tk_paladino:"Paladino",tk_ranger:"Ranger",tk_ladro:"Ladro",tk_stregone:"Stregone",tk_warlock:"Warlock",tk_mago:"Mago",tk_teschio_medio:"Teschio",tk_teschio_grande:"Teschio grande",tk_teschio_enorme:"Teschio enorme",tk_teschio_gigante:"Teschio gigante"};
 function drawIconaBasetta(ctx,t,p){ctx.save();ctx.shadowColor="rgba(0,0,0,0.55)";ctx.shadowBlur=3;ctx.shadowOffsetY=1.5;const ok=drawIconaColorata(ctx,t.icon,p.x,p.y+p.r*0.02,p.r*1.0,t.iconColor);ctx.restore();return ok;}
@@ -5206,7 +5244,7 @@ function creaLuoghi(seed,tipo){
       b.porta={x,y,ex:adj?adj[0]:null,ey:adj?adj[1]:null};}
     const predef=new Set(m.ingressi.map(g=>g.b.i)),RB=makeRng(seed+"|interni");
     const bossB=P.boss&&m.ingressi.length?RB.pick(m.ingressi).b.i:-1;
-    const nTot=numNemici(P.nemici),nem=String(nTot?Math.max(1,Math.round(nTot/3)):0);
+    const nTot=numNemici(P.nemici),nemDef=nTot?Math.max(1,Math.round(nTot/3)):0;
     const maxP=Math.max(1,Math.min(4,+$("piani").value||1));
     for(const b of m.tetti){
       b.predef=predef.has(b.i);b.entra=false;b.nodo=null;
@@ -5219,6 +5257,7 @@ function creaLuoghi(seed,tipo){
       const testo=(ruolo.testo||[])[0]||"";
       if(mod.tolti.includes(b.i)||!b.porta){room.desc=testo+" Chiuso: non si entra.";continue;}
       const nF=mod.piani[b.i]||makeRng(seed+"|interni|"+b.i).int(1,maxP),base=nodi.length,piani=[];
+      const nemTot=mod.nemici[b.i]!=null?mod.nemici[b.i]:nemDef; // nemici dell'edificio, divisi tra i piani (piano terra per primo)
       // lato della porta (dall'interno verso la strada) e, negli edifici grandi, una seconda porta su un altro lato
       const latoDi=pp=>pp.ex==null?0:Math.max(0,LATI.findIndex(([dx,dy])=>dx===pp.x-pp.ex&&dy===pp.y-pp.ey));
       b.porta2=null;const R2p=makeRng(seed+"|porta2|"+b.i);
@@ -5233,7 +5272,7 @@ function creaLuoghi(seed,tipo){
       for(let f=0;f<nF;f++){
         const sd=semeLuogo(seed+"|ed"+b.i+"|"+f,"b"+b.i+"f"+f);
         const ns=stanzePerEdificio(P,b.chiave,makeRng(sd+"|stanze"),f);
-        const Pi={...P,speciali:f===0&&!ns?[b.chiave]:[],custom:[],boss:b.i===bossB&&f===nF-1,nemici:nem,scendi:false,interno:true};
+        const Pi={...P,speciali:f===0&&!ns?[b.chiave]:[],custom:[],boss:b.i===bossB&&f===nF-1,nemici:String(Math.floor(nemTot/nF)+(f<nemTot%nF?1:0)),scendi:false,interno:true};
         // piano terra sempre con la pianta compatta, girata come l'edificio vero: le porte tornano con l'esterno
         const mi=f===0?generateInterno(sd,{...Pi,speciali:[]},G1,ns||makeRng(sd+"|stanze").int(3,5),b.chiave,lati):ns?generateInterno(sd,Pi,G1,ns,null):generateEdificio(sd,"piccolo",Pi,G1);mi.seed=sd;mi.title=ruolo.nome;piani.push(mi);
         nuovo(mi,ruolo.nome+(nF>1?" · "+(f===0?"piano terra":f+"° piano"):""),b.i,"b"+b.i+"f"+f);
@@ -5266,7 +5305,7 @@ function creaLuoghi(seed,tipo){
 }
 
 // scelte del Master sugli edifici delle mappe all'aperto (si salvano con la partita)
-const modEdifici=()=>{const m=JSON.parse(JSON.stringify(st.modEdifici||{}));for(const k of ["aggiunti","tolti"])m[k]=m[k]||[];for(const k of ["porte","ruoli","piani","varianti"])m[k]=m[k]||{};return m;};
+const modEdifici=()=>{const m=JSON.parse(JSON.stringify(st.modEdifici||{}));for(const k of ["aggiunti","tolti"])m[k]=m[k]||[];for(const k of ["porte","ruoli","piani","varianti","nemici"])m[k]=m[k]||{};return m;};
 // seme di un luogo, con la variante scelta dal Master («Rigenera questo piano»)
 const semeLuogo=(base,chiave)=>{const v=st.modEdifici&&st.modEdifici.varianti&&st.modEdifici.varianti[chiave];return v?base+"|v"+v:base;};
 // tutti gli edifici del gioco (città e scenari), per i locali scelti dal menu Tipo
@@ -5274,9 +5313,15 @@ const poolLocali=gk=>Object.assign({},...Object.keys(SCENARI).filter(k=>SCENARI[
 const ruoliEdifici=(gk,tipo=$("tipo").value)=>{const sc=SCENARI[tipo]?cfgScenario(tipo,gk):{};
   return {...(sc.soloRuoli?{}:{...TIPI_EXTRA.quartiere.base,...(TIPI_EXTRA.quartiere.perGioco[gk]||{}),...(EDIFICI_NATURA[gk]||{})}),...(sc.ruoli||{}),...(sc.edifici||{})};};
 // rifà le mappe tenendo pedine, nebbia, porte e piano mostrato
-function ricostruisciLuoghi(){
+function ricostruisciLuoghi(rifai){
+  // rifai = numero di un edificio i cui interni cambiano: le sue pedine (nemici, PNG, boss) vengono rifatte
+  const re=rifai!=null?new RegExp("^b"+rifai+"f\\d+$"):null,dentro=t=>re&&t.kind!=="pg"&&re.test((st.piani[t.piano||0]||{}).chiave||"");
+  if(re)st.tokens=st.tokens.filter(t=>!dentro(t));
   const d=datiPartita(),v={...st.view};
   ripristina({...d,pianoChiave:st.piani[st.piano].chiave});
+  if(re){const conta={};for(const t of st.tokens){const m=/^(.*) (\d+)$/.exec(t.name||"");if(m)conta[m[1]]=Math.max(conta[m[1]]||0,+m[2]);}
+    st.piani.forEach((pp,i)=>{if(!re.test(pp.chiave||""))return;for(const s of pp.map.spawns){conta[s.name]=(conta[s.name]||0)+1;
+      const t=makeToken(s.kind,s.kind==="boss"?s.name:`${s.name} ${conta[s.name]}`,s.x,s.y,s.icon);t.piano=i;st.tokens.push(t);}});}
   st.view=v;buildLayers();composeView();renderKey();renderPiani();renderTokenList();save();drawView();
 }
 function menuEdificio(i){
@@ -5285,6 +5330,7 @@ function menuEdificio(i){
   o.innerHTML=`<div class="dialogo"><h3></h3>
     <label>Tipo di edificio <select id="meTipo"><option value="">Edificio qualsiasi</option>${Object.entries(pool).map(([k,r])=>`<option value="${k}">${r.nome}</option>`).join("")}</select></label>
     <label class="check" style="margin-top:8px"><input type="checkbox" id="meEntra"> Si può entrare</label>
+    <label>Nemici nell'interno <input type="number" id="meNemici" min="0" max="30" step="1" inputmode="numeric" style="width:70px"></label>
     <label>Piani dell'interno <select id="mePiani"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
     <div class="riga">
       <button class="sec" data-a="porta">Sposta ingresso</button>${b.entra?'<button class="sec" data-a="apri">Apri interno</button>':""}
@@ -5292,16 +5338,17 @@ function menuEdificio(i){
   o.querySelector("h3").textContent=b.entra||b.predef?(b.nome||"Edificio"):(pool[b.chiave]?pool[b.chiave].nome:"Edificio");
   const sel=o.querySelector("#meTipo"),chk=o.querySelector("#meEntra"),np=o.querySelector("#mePiani");
   sel.value=b.chiave||"";chk.checked=!!b.entra;np.value=String(b.piani||1);
-  const aggiornaPiani=()=>{np.disabled=!chk.checked;};chk.onchange=aggiornaPiani;aggiornaPiani();
+  const nn=o.querySelector("#meNemici"),mod0=modEdifici(),nTot0=numNemici($("pNemici").value);nn.value=String(mod0.nemici[i]!=null?mod0.nemici[i]:(nTot0?Math.max(1,Math.round(nTot0/3)):0));
+  const aggiornaPiani=()=>{np.disabled=!chk.checked;nn.disabled=!chk.checked;};chk.onchange=aggiornaPiani;aggiornaPiani();
   const applica=()=>{
     const mod=modEdifici(),k=sel.value;
     if(k)mod.ruoli[i]=k;else delete mod.ruoli[i];
     if(chk.checked){
       if(!b.predef&&!mod.aggiunti.includes(i))mod.aggiunti.push(i);
       mod.tolti=mod.tolti.filter(z=>z!==i);
-      mod.piani[i]=+np.value;
+      mod.piani[i]=+np.value;mod.nemici[i]=Math.max(0,Math.min(30,parseInt(nn.value,10)||0));
     }else if(!mod.tolti.includes(i))mod.tolti.push(i);
-    st.modEdifici=mod;ricostruisciLuoghi();
+    st.modEdifici=mod;ricostruisciLuoghi(i);
     const nb=st.piani[0].map.tetti[i];
     if(chk.checked&&!nb.porta){st.spostaPorta=i;avviso("Questo edificio non ha un accesso: tocca la casella dove vuoi l'ingresso.");}
   };
@@ -5982,10 +6029,12 @@ function ripristina(saved){
       for(const t of st.tokens){
         const k=saved.chiaviPiani[t.piano||0],ni=k2i.get(k);
         if(ni!==undefined){t.piano=ni;continue;}
+        if(t.kind!=="pg"&&/^b\d+f/.test(k||"")){t._via=true;continue;}
         t.piano=0;const m=st.piani[0].map,b=/^b(\d+)f/.exec(k||"")&&m.tetti&&m.tetti[+/^b(\d+)f/.exec(k)[1]];
         const pos=b&&b.porta?[b.porta.x,b.porta.y]:(m.start&&m.start[0])||[m.rooms[0].cx,m.rooms[0].cy];t.x=pos[0];t.y=pos[1];
       }
     }
+    st.tokens=st.tokens.filter(t=>!t._via);
     let pi=saved.piano||0;
     if(saved.pianoChiave!=null){const k=st.piani.findIndex(p=>p.chiave===saved.pianoChiave);pi=k>=0?k:0;}
     else if(Array.isArray(saved.chiaviPiani)){const k=st.piani.findIndex(p=>p.chiave===saved.chiaviPiani[pi]);pi=k>=0?k:0;}
@@ -6091,7 +6140,7 @@ function inviaPedine(subito){
 function applicaPedine(m){
   sync.applico=true;
   try{
-    if(sync.ruolo==="tablet"){const nomi=t=>t.map(x=>x.id+x.name+x.kind+(x.icon||"")+(x.color||"")+(x.iconColor||"")).join("|"),cambio=nomi(st.tokens)!==nomi(m.pedine||[]);
+    if(sync.ruolo==="tablet"){const nomi=t=>t.map(x=>x.id+x.name+x.kind+(x.icon||"")+(x.color||"")+(x.iconColor||"")+(x.imgk===undefined?"":x.imgk)+(x.contorno||"")).join("|"),cambio=nomi(st.tokens)!==nomi(m.pedine||[]);
       const nuove=(m.pedine||[]).slice();if(drag&&drag.t){const i=nuove.findIndex(o=>o.id===drag.t.id);if(i>=0)nuove[i]=drag.t;} // la pedina che si sta trascinando qui resta nostra
       st.tokens=nuove;if(m.nextId)st.nextId=m.nextId;if(cambio)renderTokenList();drawView();}
     else{ // dal tablet il Master prende solo le posizioni dei PG
