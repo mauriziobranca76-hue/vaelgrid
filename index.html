@@ -4795,7 +4795,7 @@ function drawAnim(ctx,t){
   if(liquido(st.map))disegnaFumo(ctx,t,st.map,liquido(st.map).fumo);
   ctx.restore();}
 // circa 20 fotogrammi al secondo, fermi quando la pagina è nascosta o le animazioni sono spente
-(()=>{let ultimo=0;const lento=[];let lentoFatto=false;const ciclo=ts=>{requestAnimationFrame(ciclo);const q=qualita(),passo=q==="bassa"?140:q==="media"||(q==="auto"&&(window.MODO_TABLET||window.AndroidApp))?80:50;if(document.hidden||ts-ultimo<passo)return;ultimo=ts;if(animAttive()){const t0=performance.now();drawView();const d=performance.now()-t0;lento.push(d);if(lento.length>30){lento.shift();if(!lentoFatto&&lento.reduce((a,b)=>a+b,0)/lento.length>45){lentoFatto=true;impostaAnimazioni(false,"Il dispositivo è lento: ho spento le animazioni. Puoi riaccenderle con ✨.");}}}};requestAnimationFrame(ciclo);})();
+(()=>{let ultimo=0;const lento=[];let lentoFatto=false;const ciclo=ts=>{requestAnimationFrame(ciclo);const q=qualita(),passo=q==="bassa"?140:q==="media"||(q==="auto"&&(window.MODO_TABLET||window.AndroidApp))?80:50;if(document.hidden||ts-ultimo<passo)return;ultimo=ts;if(animAttive()||(animAccese()&&st.map&&haNemiciVisibili())){const t0=performance.now();drawView();const d=performance.now()-t0;lento.push(d);if(lento.length>30){lento.shift();if(!lentoFatto&&lento.reduce((a,b)=>a+b,0)/lento.length>45){lentoFatto=true;impostaAnimazioni(false,"Il dispositivo è lento: ho spento le animazioni. Puoi riaccenderle con ✨.");}}}};requestAnimationFrame(ciclo);})();
 function drawView(){
   if(!st.compose||!st.vw||!st.visible)return;
   const ctx=view.getContext("2d"),dpr=dprUso(),v=st.view,L=st.layers;
@@ -4810,6 +4810,7 @@ function drawView(){
     if(!tokenVisible(t))continue;
     const p=tokenScreen(t),k=kindOf(t);
     const ti=tokenImg(t);if(ti)drawTokenImg(ctx,t,k,p,ti);else drawBasetta(ctx,t,k,p);
+    if(t.kind==="nemico"||t.kind==="boss")pulsoNemico(ctx,t,p,!!ti);
     if(st.mode==="master"&&k.nascosta&&!st.visible[t.y*st.map.W+t.x]){ctx.save();ctx.setLineDash([4,3]);ctx.lineWidth=1.5;ctx.strokeStyle="rgba(255,255,255,0.8)";ctx.beginPath();ctx.arc(p.x,p.y,p.r*1.45,0,Math.PI*2);ctx.stroke();ctx.restore();}
     if(!ti&&!(t.icon&&drawIconaBasetta(ctx,t,p))){
       const parole=(t.name.trim()||"?").split(/\s+/);
@@ -4825,6 +4826,15 @@ function tracciaPedina(ctx,k,x,y,s){ctx.beginPath();
   if(k.shape==="square"){const q=s*0.92;if(ctx.roundRect)ctx.roundRect(x-q,y-q,2*q,2*q,q*0.32);else ctx.rect(x-q,y-q,2*q,2*q);}
   else if(k.shape==="diamond"){ctx.moveTo(x,y-s*1.15);ctx.lineTo(x+s*1.15,y);ctx.lineTo(x,y+s*1.15);ctx.lineTo(x-s*1.15,y);ctx.closePath();}
   else ctx.arc(x,y,s,0,Math.PI*2);}
+// bordo che pulsa piano attorno ai nemici, per vederli subito sulla mappa (fermo se le animazioni sono spente)
+const haNemiciVisibili=()=>st.tokens.some(t=>(t.kind==="nemico"||t.kind==="boss")&&tokenVisible(t));
+function pulsoNemico(ctx,t,p,img){
+  const on=animAccese(),f=on?0.5+0.5*Math.sin(performance.now()/1000*2.6+t.id):0.5,boss=t.kind==="boss",col=t.contorno||(boss?"#ffcc33":"#ff2a1f");
+  const r=p.r*(img?(boss?1.5:1.3):1.08)+p.r*0.12+f*p.r*0.12;
+  ctx.save();ctx.globalAlpha=0.6+0.4*f;ctx.shadowColor=col;ctx.shadowBlur=p.r*(0.7+0.8*f);ctx.strokeStyle=col;ctx.lineWidth=Math.max(3,p.r*0.22);
+  ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();
+  ctx.shadowBlur=0;ctx.globalAlpha=0.9;ctx.strokeStyle="#fff";ctx.lineWidth=Math.max(1,p.r*0.05);ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();ctx.restore();
+}
 function drawBasetta(ctx,t,k,p){const r=p.r,x=p.x,y=p.y,boss=t.kind==="boss",pg=t.kind==="pg";
   // ombra a terra: la basetta poggia sulla mappa
   ctx.save();ctx.fillStyle="rgba(0,0,0,0.38)";if(ctx.filter!==undefined)ctx.filter=`blur(${Math.max(2,r*0.18)}px)`;ctx.beginPath();ctx.ellipse(x+r*0.12,y+r*0.34,r*1.08,r*0.92,0,0,6.283);ctx.fill();ctx.restore();
