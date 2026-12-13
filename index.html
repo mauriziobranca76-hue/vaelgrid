@@ -4178,7 +4178,7 @@ function drawMap(ctx,map,T,o){INSEGNE.length=0;
   ctx.restore();
   const RP=rr("props");ANIM.fx=[];
   for(const p of map.props){
-    if(p.type==="trappola"&&!o.traps)continue;
+    if(p.type==="trappola"&&!o.traps&&!p.scattata)continue;
     drawProp(ctx,p,T,RP,map);
   }
   ANIM.fonti=[];if(T.tex)illumina(ctx,map,T);
@@ -4400,6 +4400,13 @@ function cambiaPorta(d){
   else{d.lock=!d.lock;msg=d.lock?"Porta chiusa a chiave: i giocatori non passano.":"Porta aperta: i giocatori possono passare.";}
   // se la porta ora si apre su zone già scoperte, rivela la casella oltre
   buildLayers();composeView();save();avviso(msg);
+}
+// pedina che finisce su una trappola: avviso a tutti e la trappola resta visibile ai giocatori
+function provaTrappola(t){
+  const p=st.map.props.find(o=>o.type==="trappola"&&o.x===t.x&&o.y===t.y);
+  if(!p)return;
+  if(!p.scattata){p.scattata=true;buildLayers();composeView();save();}
+  avviso("⚠ "+tr(t.name)+" è finito su una trappola!");
 }
 function avviso(msg){
   let el=$("avviso");
@@ -5358,6 +5365,7 @@ function endPointer(e,cancel){
       if(t.kind==="pg"){revealFrom(t.x,t.y,vistaDi(t));composeView();}
       save();drawView();renderPiani();
       if(costo&&t.x===nx&&t.y===ny){t.speso=(t.speso||0)+costo;renderTokenList();save();}
+      if(!negato&&t.x===nx&&t.y===ny)provaTrappola(t);
       if(!negato&&t.x===nx&&t.y===ny)provaScala(t);
     }
   }else if(drag){delete drag.t.wx;delete drag.t.wy;drawView();}
