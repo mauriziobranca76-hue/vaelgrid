@@ -36,7 +36,12 @@ button.sec:hover{border-color:var(--teal)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips label{flex-direction:row;align-items:center;gap:5px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:.85rem;color:var(--text)}
-.tok{display:flex;align-items:center;gap:8px;margin:6px 0}
+.tok{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:6px 0}
+.tok .rimuovi{order:9}
+#iconPicker .stat{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:#d9b766}
+#iconPicker .stat label{display:flex;flex-direction:row;align-items:center;gap:6px;color:#e9eef6}
+#iconPicker .stat input{flex:none;width:64px;text-align:center}
+.tok>button:not(.rimuovi){order:10}
 .tok .dot{width:24px;height:24px;border-radius:50%;flex:none;border:2px solid #fff;display:flex;align-items:center;justify-content:center}
 .tok .dot svg{width:18px;height:18px;fill:#fff}
 .tok .dot.m{border-radius:5px}
@@ -60,9 +65,16 @@ button.sec:hover{border-color:var(--teal)}
 #iconPicker .ic{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border-radius:6px;background:#22344f;cursor:pointer;font-size:11px;text-align:center;border:2px solid transparent}
 #iconPicker .ic.sel{border-color:#d9b766}
 #iconPicker .ic svg{width:34px;height:34px;fill:#f2e8d5}
-.tok .kind{font-size:.7rem;color:var(--muted);width:58px;flex:none}
+.tok .nome{flex:1;min-width:64px;font-size:.95rem;color:var(--text,#e9eef6);cursor:text;padding:5px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tok .nome small{display:block;font-size:.68rem;color:var(--muted)}
+.tok .nome input{width:100%;box-sizing:border-box}
 .tok input{flex:1;padding:6px 8px;min-width:0}
-.tok button{padding:6px 10px}
+.tok button{padding:6px 7px}
+.tok{gap:5px}
+.tok input.mov{flex:none;width:38px;text-align:center;padding:5px 1px}
+.tok input.vis{background:#2a3b57}
+.tok .movres{order:5;flex:none;font-size:.72rem;color:var(--muted);min-width:28px;text-align:center}
+.tok .movres.fin{color:#ff8a7a}
 .help{font-size:.82rem;color:var(--muted);line-height:1.45}
 .key ol{margin:0;padding-left:1.6em}
 .key li{margin:0 0 8px;line-height:1.4;font-size:.88rem}
@@ -236,11 +248,21 @@ body.oggetti #editor{display:flex}body.giocatori #editor{display:none}
       <div class="btns"><button class="sec" id="btnRigenera">Rigenera la mappa</button></div>
     </section>
 
+    <section class="m-only">
+      <h2>Turni</h2>
+      <p class="help" style="margin-top:0" id="turniInfo"></p>
+      <div class="btns">
+        <button id="btnTurni">Avvia modalità turni</button>
+        <button class="sec" id="btnNuovoTurno" style="display:none">Nuovo turno</button>
+        <button class="sec" id="btnMovTipo" title="Movimento di default di PG, boss, PNG e di ogni tipo di nemico">Movimento per tipo…</button>
+      </div>
+    </section>
+
     <section>
       <h2>Pedine</h2>
       <div id="tokList"></div>
       <div class="btns">
-        <button class="sec" id="btnPg">+ PG</button>
+        <button class="sec m-only" id="btnPg">+ PG</button>
         <button class="sec m-only" data-add="nemico">+ Nemico</button>
         <button class="sec m-only" data-add="boss">+ Boss</button>
         <button class="sec m-only" data-add="png">+ PNG</button>
@@ -4175,7 +4197,7 @@ function drawMap(ctx,map,T,o){INSEGNE.length=0;
 const $=id=>document.getElementById(id);
 const STORE="tavolo-gdr-mappe-v1";
 const PG_COLORI=["#2e86de","#27ae60","#8e44ad","#e67e22","#16a085","#d4ac0d","#e84393","#5d6d7e"];
-const st={tabChiusi:new Set(),map:null,seed:"",layers:null,compose:null,revealed:null,visible:null,tokens:[],mode:"master",view:{x:0,y:0,s:1},nextId:1};
+const st={tabChiusi:new Set(),map:null,seed:"",layers:null,compose:null,revealed:null,visible:null,tokens:[],mode:"master",view:{x:0,y:0,s:1},nextId:1,turni:{on:false,n:1},movTipo:{}};
 
 const newSeed=()=>String(Math.floor(Math.random()*900000)+100000);
 const gioco=()=>GIOCHI[$("gioco").value]||GIOCHI.fantasy;
@@ -4302,21 +4324,30 @@ function raggioAperto(x,y,r,val){
     for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const n=ny*W+nx;
       if(!seen.has(n)&&grid[n]!==ROCK&&(nx-x)**2+(ny-y)**2<=r*r){seen.add(n);q.push(n);}}}
 }
-function revealFrom(x,y,depth=4){
+// Corridoi: si vedono fino a `depth` caselle in linea retta. Dietro un angolo si scopre solo la casella dell'angolo
+// e ANGOLO_EXTRA in più, finché il personaggio non ci arriva (angoli=false: il Master rivela tutto il tratto).
+const ANGOLO_EXTRA=1;
+function revealFrom(x,y,depth=4,angoli=true){
   if(st.map.aperto){raggioAperto(x,y,depth+3,1);return;}
   const {W,H,grid}=st.map,i0=y*W+x,g=grid[i0];
   if(g>=0){revealRoom(g);return;}
   if(g!==CORR)return;
-  const seen=new Map([[i0,0]]),q=[i0];
+  const best=new Map([[i0,depth]]),dirDi=new Map([[i0,-1]]),q=[i0];
+  st.revealed[i0]=1;
   while(q.length){
-    const c=q.shift(),d=seen.get(c);st.revealed[c]=1;
+    const c=q.shift(),rem=best.get(c),dc=dirDi.get(c);
     const cx=c%W,cy=(c/W)|0;
-    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-      const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy],d)=>{
+      const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)return;
       const n=ny*W+nx,gn=grid[n];
-      if(gn===CORR&&!seen.has(n)&&d<depth){seen.set(n,d+1);q.push(n);}
+      if(gn===CORR){
+        let r=rem-1;if(r<0)return;
+        if(angoli&&dc>=0&&d!==dc)r=Math.min(r,ANGOLO_EXTRA); // svolta: poco oltre l'angolo
+        if(best.has(n)&&best.get(n)>=r)return;
+        best.set(n,r);dirDi.set(n,d);st.revealed[n]=1;q.push(n);
+      }
       else if(gn>=0){const dr=doorBetween(c,n);if(dr&&dr.type==="arco")revealRoom(gn);}
-    }
+    });
   }
 }
 // Si può passare da una casella all'altra? (stessa zona, oppure attraverso una porta)
@@ -4393,6 +4424,66 @@ const KINDS={
   segnalino:{label:"Segnalino",color:"#6c3483",shape:"diamond",r:0.36,border:"#e8daef",nascosta:true}
 };
 const kindOf=t=>KINDS[t.kind]||KINDS.nemico;
+// ---------- Movimento e turni ----------
+// Ogni pedina ha un movimento (caselle per turno): t.mov se il Master l'ha scritto a mano,
+// altrimenti il valore del suo tipo (st.movTipo, modificabile), altrimenti quello predefinito qui sotto.
+const MOV_BASE={pg:6,nemico:6,boss:6,png:6,segnalino:0};
+const MOV_ICONE={zombie:4,fantasma:8,lupo:10,drone:8,torretta:0,ninja:8,xeno_insetto:8,tentacolo:3,profondo:5,vampiro:7,scheletro:6,goblin:6,orco:6};
+const tipoMov=t=>t.kind==="pg"||t.kind==="boss"||t.kind==="png"||t.kind==="segnalino"?t.kind:(t.icon||"nemico");
+const movPredefinito=k=>Number.isFinite(st.movTipo[k])?st.movTipo[k]:(k in MOV_ICONE?MOV_ICONE[k]:(k in MOV_BASE?MOV_BASE[k]:MOV_BASE.nemico));
+// Visione: quante caselle vede un PG nei corridoi e (più 3) all'aperto quando scopre la mappa. Di base 4;
+// chi ha scurovisione o sensi acuti (elfi, nani...) può averne di più. Le stanze si rivelano comunque per intero.
+const VISTA_BASE=4;
+const vistaDi=t=>Number.isFinite(t.vista)?t.vista:VISTA_BASE;
+const movDi=t=>Number.isFinite(t.mov)?t.mov:movPredefinito(tipoMov(t));
+const aTurni=t=>st.turni.on&&t.kind!=="segnalino";
+const movRimasto=t=>Math.max(0,movDi(t)-(t.speso||0));
+// caselle raggiungibili con al massimo `max` passi (in orizzontale o verticale, attraverso porte aperte)
+function raggiungibili(x0,y0,max){
+  const {W,H}=st.map,i0=y0*W+x0,dist=new Map([[i0,0]]),q=[i0];
+  for(let h=0;h<q.length;h++){const c=q[h],d=dist.get(c);if(d>=max)continue;const cx=c%W,cy=(c/W)|0;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;
+      const n=ny*W+nx;if(dist.has(n)||!canStep(c,n))continue;dist.set(n,d+1);q.push(n);}}
+  return dist;
+}
+function testoModo(){
+  const base=st.mode==="master"?"Vista Master":"Vista giocatori";
+  return st.turni.on?base+" · Turno "+st.turni.n:base;
+}
+function aggiornaTurni(){
+  const t=st.turni;$("modeTag").textContent=testoModo();
+  $("btnTurni").textContent=t.on?"Termina modalità turni":"Avvia modalità turni";
+  $("btnNuovoTurno").style.display=t.on?"":"none";
+  $("turniInfo").textContent=t.on?`Turno ${t.n}: ogni pedina può muoversi solo del suo movimento (caselle). Con «Nuovo turno» tutti ricominciano da capo. Master: tieni premuto Maiusc mentre sposti per ignorare il limite.`
+    :"Attiva i turni per limitare gli spostamenti al movimento di ogni pedina. Il movimento si scrive nella lista delle pedine; i valori predefiniti dei nemici stanno in «Movimento per tipo».";
+}
+function nuovoTurno(){for(const x of st.tokens)x.speso=0;}
+$("btnTurni").onclick=()=>{
+  st.turni.on=!st.turni.on;st.turni.n=1;nuovoTurno();
+  aggiornaTurni();renderTokenList();save();drawView();
+  avviso(st.turni.on?"Modalità turni attiva: movimenti limitati.":"Modalità turni terminata: movimenti liberi.");
+};
+$("btnNuovoTurno").onclick=()=>{st.turni.n++;nuovoTurno();aggiornaTurni();renderTokenList();save();drawView();avviso("Turno "+st.turni.n+": movimenti ripristinati.");};
+// movimento di default per tipo
+function movimentoPerTipo(){
+  const G=gioco(),righe=[["pg","PG"],["boss","Boss"],["png","PNG"]],visti=new Set(["pg","boss","png"]);
+  for(const n of [...G.nemici,G.guardia])if(n&&n.icon&&!visti.has(n.icon)){visti.add(n.icon);righe.push([n.icon,n.nome]);}
+  for(const t of st.tokens)if(t.kind==="nemico"){const k=tipoMov(t);if(!visti.has(k)){visti.add(k);righe.push([k,t.icon?nomeOggetto(t.icon):"Nemico"]);}}
+  const o=document.createElement("div");o.className="velo";
+  o.innerHTML=`<div class="dialogo"><h3>Movimento per tipo</h3><p class="help" style="margin:0">Caselle per turno. Vale per le pedine di quel tipo che non hanno un valore scritto a mano nella lista.</p><div class="tmov" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto"></div><div class="riga"><span style="flex:1"></span><button data-a="ok">Chiudi</button></div></div>`;
+  const box=o.querySelector(".tmov");
+  for(const [k,nome] of righe){
+    const r=document.createElement("label");r.style.cssText="display:flex;align-items:center;gap:8px";
+    r.innerHTML=`<span style="flex:1"></span><input type="number" min="0" max="99" step="1" style="width:64px;padding:6px;text-align:center">`;
+    r.firstChild.textContent=nome;const i=r.querySelector("input");i.value=movPredefinito(k);
+    i.onchange=()=>{const v=Math.round(+i.value);if(i.value===""||!Number.isFinite(v)||v<0){delete st.movTipo[k];i.value=movPredefinito(k);}else st.movTipo[k]=Math.min(99,v);
+      renderTokenList();save();drawView();};
+    box.appendChild(r);
+  }
+  o.onclick=e=>{if(e.target===o||e.target.closest('[data-a="ok"]'))o.remove();};
+  document.body.appendChild(o);
+}
+$("btnMovTipo").onclick=movimentoPerTipo;
 function entranceCells(){
   const occ=new Set(st.map.props.map(p=>p.y*st.map.W+p.x));
   if(st.map.start)return st.map.start.filter(([x,y])=>!occ.has(y*st.map.W+x));
@@ -4465,7 +4556,7 @@ function aggiungiPedina(kind,x,y,piano){
 function apriSceltaIcona(t){
   let pk=$("iconPicker");
   if(!pk){pk=document.createElement("div");pk.id="iconPicker";
-    pk.innerHTML=`<div class="box"><div class="head"><input type="search" placeholder="Cerca (es. drago, robot, teschio)"><button class="sec">Chiudi</button></div><div class="colori"></div><div class="grid"></div></div>`;
+    pk.innerHTML=`<div class="box"><div class="head"><input type="search" placeholder="Cerca (es. drago, robot, teschio)"><button class="sec">Chiudi</button></div><div class="colori"></div><div class="stat"></div><div class="grid"></div></div>`;
     document.body.appendChild(pk);pk.onclick=e=>{if(e.target===pk)pk.classList.remove("open");};
     pk.querySelector("button").onclick=()=>pk.classList.remove("open");}
   const G=gioco(),gk=giocoAttuale(),inp=pk.querySelector("input"),grid=pk.querySelector(".grid");
@@ -4475,17 +4566,28 @@ function apriSceltaIcona(t){
     COLORI.map(c=>`<button class="sw${att===c?" sel":""}" data-v="${c}" style="background:${c}" title="${c}"></button>`).join("")+
     `<input type="color" value="${att&&/^#[0-9a-f]{6}$/i.test(att)?att:"#ffffff"}" title="Altro colore"></div>`;
   const colori=pk.querySelector(".colori");
+  // movimento e visione: valori fissi della pedina, si impostano una volta sola
+  const stat=pk.querySelector(".stat");stat.innerHTML="";
+  const campo=(testo,tit,val,min,max,cambia)=>{const l=document.createElement("label");l.title=tit;l.append(testo+" ");const i=document.createElement("input");i.type="number";i.min=min;i.max=max;i.step=1;i.value=val();i.disabled=st.mode!=="master";
+    i.onchange=()=>{const v=Math.round(+i.value);cambia(i.value===""||!Number.isFinite(v)||v<min?null:Math.min(max,v));i.value=val();renderTokenList();save();drawView();};l.appendChild(i);stat.appendChild(l);};
+  if(t.kind!=="segnalino")campo("👣 Movimento","Caselle di movimento per turno (se vuoto: il valore del suo tipo)",()=>movDi(t),0,99,v=>{if(v===null)delete t.mov;else t.mov=v;});
+  if(t.kind==="pg")campo("👁 Visione","Caselle che vede nei corridoi e all'aperto quando scopre la mappa (di base "+VISTA_BASE+"; più alta per chi ha scurovisione)",()=>vistaDi(t),1,30,v=>{
+    if(v===null||v===VISTA_BASE)delete t.vista;else t.vista=v;
+    if(st.map&&(t.piano||0)===(st.piano||0)){revealFrom(t.x,t.y,vistaDi(t));computeVisible();composeView();}});
   const mostraColori=()=>{colori.innerHTML=riga("Colore pedina",t.color,0,false)+riga("Colore icona",t.iconColorUtente||null,1,true)+riga("Contorno del disegno",t.contorno||null,2,true);
     const [r1,r2,r3]=colori.children,applica=(i,v)=>{if(i===0)t.color=v||t.color;else if(i===1){t.iconColorUtente=v||null;t.iconColor=v||null;}else t.contorno=v||null;renderTokenList();save();drawView();mostraColori();disegna();};
     for(const [i,r] of [[0,r1],[1,r2],[2,r3]]){for(const b of r.querySelectorAll(".sw"))b.onclick=()=>applica(i,b.dataset.v);r.querySelector("input").onchange=e=>applica(i,e.target.value);}};
   // solo le pedine dell'ambientazione, divise per gruppo; la ricerca trova anche le altre
   const usate=new Set(),lista=l=>l.filter(k=>ICONE[k]&&!usate.has(k)&&usate.add(k));
-  const gruppi=[["Avversari di questa avventura",lista([...G.nemici.map(n=>n.icon),G.guardia.icon,G.boss.icon])],
+  // vista giocatori: per i PG solo le icone adatte a un personaggio dell'ambientazione (classi/ruoli, personaggi, fazioni)
+  const soloPg=st.mode==="giocatori"&&t.kind==="pg";
+  const gruppi=soloPg?(PEDINE_GIOCO[gk]||PEDINE_GIOCO.fantasy).slice(0,2).map(([n,s])=>[n,lista(s.split(" "))]).filter(g=>g[1].length)
+    :[["Avversari di questa avventura",lista([...G.nemici.map(n=>n.icon),G.guardia.icon,G.boss.icon])],
     ...(PEDINE_GIOCO[gk]||PEDINE_GIOCO.fantasy).map(([n,s])=>[n,lista(s.split(" "))]),["Segnalini",lista(SEGNALINI.split(" "))]].filter(g=>g[1].length);
-  const altre=Object.keys(ICONE).filter(k=>!usate.has(k)).sort((a,b)=>nomeOggetto(a).localeCompare(nomeOggetto(b)));
+  const altre=soloPg?[]:Object.keys(ICONE).filter(k=>!usate.has(k)).sort((a,b)=>nomeOggetto(a).localeCompare(nomeOggetto(b)));
   const cella=k=>`<div class="ic${t.icon===k&&(!t.iconColor||t.iconColor===t.iconColorUtente)?" sel":""}" data-k="${k}">${k?iconSvg(k):'<span style="font-size:26px">∅</span>'}<span>${k?nomeOggetto(k):"Nessuna"}</span></div>`;
   const fazioni=(FAZIONI[gk]||[]).map(([n,l])=>[n,l.filter(f=>ICONE[f[1]])]);
-  const tks=Object.keys(TEX_IMG).filter(k=>k.startsWith("tk_")).sort(),tkNome=k=>TK_META[k]?TK_META[k].n:(TK_NOMI[k]||k.slice(3)),tkGr=k=>TK_META[k]?TK_META[k].g:"Token illustrati",
+  const tks=soloPg?[]:Object.keys(TEX_IMG).filter(k=>k.startsWith("tk_")).sort(),tkNome=k=>TK_META[k]?TK_META[k].n:(TK_NOMI[k]||k.slice(3)),tkGr=k=>TK_META[k]?TK_META[k].g:"Token illustrati",
     cellaT=k=>`<div class="ic${t.imgk===k?" sel":""}" data-tk="${k}"><img src="${TEX_IMG[k].src}" style="width:34px;height:34px;object-fit:contain"><span>${tkNome(k)}</span></div>`;
   const cellaF=([n,k,c])=>`<div class="ic${t.icon===k&&t.iconColor===c?" sel":""}" data-k="${k}" data-c="${c}" data-n="${n}">${iconSvg(k,c)}<span>${n}</span></div>`;
   const disegna=()=>{const q=inp.value.trim().toLowerCase(),f=k=>!q||nomeOggetto(k).toLowerCase().includes(q)||k.includes(q);
@@ -4493,8 +4595,8 @@ function apriSceltaIcona(t){
     const tkq=tks.filter(k=>!q||(tkNome(k)+" "+tkGr(k)).toLowerCase().includes(q)),gr={};for(const k of tkq)(gr[tkGr(k)]||(gr[tkGr(k)]=[])).push(k);
     const sezT=tkq.length?(q?"":`<div class="ic${t.imgk===false?" sel":""}" data-tk=""><span style="font-size:22px">\u2205</span><span>Senza disegno</span></div>`)+Object.entries(gr).map(([n,l])=>`<h4>${n}</h4>`+l.map(cellaT).join("")).join(""):"";
     grid.innerHTML=q?sezT+(fazioni.flatMap(g=>g[1]).filter(fq).map(cellaF).join("")+[...gruppi.flatMap(g=>g[1]),...altre].filter(f).map(cella).join(""))||"<h4>Nessuna icona trovata</h4>"
-      :cella("")+sezT+gruppi.slice(0,1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+fazioni.map(([n,l])=>`<h4>${n}</h4>`+l.map(cellaF).join("")).join("")
-      +gruppi.slice(1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+`<h4 style="opacity:.7">Cerca sopra per le icone delle altre ambientazioni e gli oggetti</h4>`;
+      :(soloPg?"":cella(""))+sezT+gruppi.slice(0,1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+fazioni.map(([n,l])=>`<h4>${n}</h4>`+l.map(cellaF).join("")).join("")
+      +gruppi.slice(1).map(([n,l])=>`<h4>${n}</h4>`+l.map(cella).join("")).join("")+(soloPg?"":`<h4 style="opacity:.7">Cerca sopra per le icone delle altre ambientazioni e gli oggetti</h4>`);
     for(const el of grid.querySelectorAll(".ic"))el.onclick=()=>{if(el.dataset.tk!==undefined){t.imgk=el.dataset.tk||false;pk.classList.remove("open");renderTokenList();save();drawView();return;}t.imgk=false;t.icon=el.dataset.k||null;t.iconColor=el.dataset.c||t.iconColorUtente||null;
       if(t.auto&&t.icon){const nem=G.nemici.find(n=>n.icon===t.icon),num=(t.name.match(/\d+$/)||[""])[0];t.name=(el.dataset.n||(nem?nem.nome:nomeOggetto(t.icon)))+(num?" "+num:"");}pk.classList.remove("open");renderTokenList();save();drawView();};};
   inp.value="";inp.oninput=disegna;disegna();mostraColori();pk.classList.add("open");
@@ -4510,19 +4612,32 @@ function renderTokenList(){
   const contaNem=g=>st.tokens.filter(o=>(o.kind==="nemico"||o.kind==="boss")&&gruppoTok(o)===g).length;
   let gPrec=null;
   for(const t of st.tokens.slice().sort((a,b)=>(diviso?gruppoTok(a)-gruppoTok(b):0)||ord.indexOf(a.kind)-ord.indexOf(b.kind))){
-    if(diviso){const g=gruppoTok(t);if(g!==gPrec){gPrec=g;const h=document.createElement("div");h.dataset.g=g;h.className="tokGruppo"+(st.tokens.some(o=>o.kind==="pg"&&gruppoTok(o)===g)?"":" m-only");h.textContent=titoloGruppo(g)+" · "+contaNem(g)+" nemici";box.appendChild(h);}}
+    if(diviso){const g=gruppoTok(t);if(g!==gPrec){gPrec=g;const h=document.createElement("div");h.dataset.g=g;h.className="tokGruppo"+(st.tokens.some(o=>o.kind==="pg"&&gruppoTok(o)===g)?"":" m-only");h.textContent=titoloGruppo(g);const nn=document.createElement("span");nn.className="m-only";nn.textContent=" · "+contaNem(g)+" nemici"; h.appendChild(nn);box.appendChild(h);}}
     const k=kindOf(t),row=document.createElement("div");row.className="tok"+(t.kind!=="pg"?" m-only":"");
     const ti=tokenImg(t);
-    row.innerHTML=`<span class="dot${k.shape==="square"?" m":k.shape==="diamond"?" d":""}" style="${ti?"background:none;border:0;":`background:radial-gradient(circle at 35% 30%,${mescola(t.color,-0.35)},${mescola(t.color,-0.8)});border-color:${t.color}`}">${ti?`<img src="${ti.src}" style="width:100%;height:100%;object-fit:contain">`:t.icon?iconSvg(t.icon,t.iconColor):""}</span><span class="kind">${k.label}${st.piani&&st.piani.length>1?"<br><small>"+nomePiano(t.piano||0)+"</small>":""}</span><input type="text"><button class="sec" title="Rimuovi">✕</button>`;
+    row.innerHTML=`<span class="dot${k.shape==="square"?" m":k.shape==="diamond"?" d":""}" style="${ti?"background:none;border:0;":`background:radial-gradient(circle at 35% 30%,${mescola(t.color,-0.35)},${mescola(t.color,-0.8)});border-color:${t.color}`}">${ti?`<img src="${ti.src}" style="width:100%;height:100%;object-fit:contain">`:t.icon?iconSvg(t.icon,t.iconColor):""}</span><span class="nome" title="Tocca per rinominare (${k.label})"></span><button class="sec rimuovi m-only" title="Rimuovi">✕</button>${t.kind!=="segnalino"&&st.turni.on?`<span class="movres" title="Caselle ancora disponibili in questo turno (il Master tocca per ridarle)"></span>`:""}`;
+    const mr=row.querySelector(".movres");
+    if(mr){const r=movRimasto(t);mr.textContent=r+"/"+movDi(t);if(!r)mr.classList.add("fin");
+      mr.onclick=()=>{if(st.mode!=="master")return;t.speso=0;renderTokenList();save();drawView();};}
     if(diviso){row.dataset.g=gruppoTok(t);
       if(t.kind!=="pg"){
         const mv=document.createElement("button");mv.className="sec";mv.title="Sposta in un altro luogo";mv.textContent="⇄";mv.onclick=()=>scegliLuogo("Sposta in…",gruppoDelPiano(t.piano),l=>spostaPedinaIn(t,l));row.appendChild(mv);
         row.draggable=true;row.ondragstart=e=>{e.dataTransfer.setData("text/plain","tok:"+t.id);e.dataTransfer.effectAllowed="move";row.style.opacity=.5;};row.ondragend=()=>{row.style.opacity="";};}
     }
-    const inp=row.querySelector("input");inp.value=tr(t.name);
+    const nomeEl=row.querySelector(".nome");
+    const mostraNome=()=>{nomeEl.textContent=tr(t.name)||k.label;
+      if(st.piani&&st.piani.length>1){const sm=document.createElement("small");sm.textContent=nomePiano(t.piano||0);nomeEl.appendChild(sm);}};
+    mostraNome();
+    // il nome è un testo: toccandolo diventa un campo da modificare, e al termine torna testo
+    if(st.mode==="master"||t.kind==="pg")nomeEl.onclick=()=>{
+      if(nomeEl.querySelector("input"))return;
+      const inp=document.createElement("input");inp.type="text";inp.value=tr(t.name);nomeEl.textContent="";nomeEl.appendChild(inp);inp.focus();inp.select();
+      const fine=()=>{inp.onblur=null;mostraNome();};
+      inp.oninput=()=>{t.name=inp.value;t.auto=false;save();drawView();};
+      inp.onblur=fine;inp.onkeydown=e=>{if(e.key==="Enter"||e.key==="Escape")inp.blur();};
+    };
     const dot=row.querySelector(".dot");dot.title="Cambia icona";dot.onclick=()=>apriSceltaIcona(t);
-    inp.oninput=()=>{t.name=inp.value;t.auto=false;save();drawView();};
-    row.querySelector("button").onclick=()=>{st.tokens=st.tokens.filter(o=>o!==t);renderTokenList();save();drawView();};
+    row.querySelector("button.rimuovi").onclick=()=>{st.tokens=st.tokens.filter(o=>o!==t);renderTokenList();save();drawView();};
     box.appendChild(row);
   }
   if(diviso){ // trascinare una pedina su un'intestazione o su una riga di un altro luogo la sposta lì
@@ -4909,7 +5024,7 @@ function targhettaPedina(ctx,t,p){const f=Math.round(Math.max(11,p.r*0.52));ctx.
 function simula(fn){const prima=st.revealed.slice();fn();const celle=[];for(let i=0;i<prima.length;i++)if(prima[i]!==st.revealed[i])celle.push(i);st.revealed.set(prima);return celle;}
 function anteprimaTocco(x,y){
   const i=y*st.map.W+x;
-  return st.revealed[i]?{tipo:"nascondi",celle:simula(()=>hideAt(x,y))}:{tipo:"rivela",celle:simula(()=>revealFrom(x,y,6))};
+  return st.revealed[i]?{tipo:"nascondi",celle:simula(()=>hideAt(x,y))}:{tipo:"rivela",celle:simula(()=>revealFrom(x,y,6,false))};
 }
 function anteprimaRett(r){
   const {W,grid}=st.map,x0=Math.min(r.x0,r.x1),x1=Math.max(r.x0,r.x1),y0=Math.min(r.y0,r.y1),y1=Math.max(r.y0,r.y1);
@@ -4919,6 +5034,12 @@ function anteprimaRett(r){
 }
 function drawAnteprima(ctx){
   const A=st.anteprima,v=st.view,cs=C*v.s;
+  if(drag&&drag.reach&&drag.t){ // modalità turni: dove può arrivare la pedina trascinata
+    const W=st.map.W,vis=i=>st.mode==="master"||st.revealed[i];
+    ctx.save();ctx.fillStyle="rgba(80,170,255,0.28)";ctx.strokeStyle="rgba(140,200,255,0.9)";ctx.lineWidth=1;
+    for(const i of drag.reach.keys()){if(!vis(i))continue;const sx=v.x+(i%W)*cs,sy=v.y+(BAND+((i/W)|0)*C)*v.s;ctx.fillRect(sx,sy,cs+0.5,cs+0.5);ctx.strokeRect(sx+0.5,sy+0.5,cs-1,cs-1);}
+    ctx.restore();
+  }
   if(A&&A.celle.length&&st.mode==="master"){
     const W=st.map.W,set=new Set(A.celle),riv=A.tipo==="rivela";
     ctx.save();ctx.fillStyle=riv?`rgba(90,230,130,${A.fissa?0.38:0.22})`:`rgba(240,80,60,${A.fissa?0.38:0.22})`;
@@ -5140,7 +5261,9 @@ view.addEventListener("pointerdown",e=>{
       const w=screenToWorld(p.x,p.y),cx=Math.max(0,Math.min(st.map.W-1,Math.floor(w.x/C))),cy=Math.max(0,Math.min(st.map.H-1,Math.floor((w.y-BAND)/C)));
       zonaRett={x0:cx,y0:cy,x1:cx,y1:cy};st.anteprima=anteprimaRett(zonaRett);drawView();
     }
-    else if(t){drag={t};}
+    else if(t){drag={t};
+      if(aTurni(t)&&!(st.mode==="master"&&e.shiftKey)&&st.map)drag.reach=raggiungibili(t.x,t.y,movRimasto(t)); // evidenzia subito dove può arrivare
+    }
     else if(st.oggetti&&st.mode==="master"&&st.map){
       const w=screenToWorld(p.x,p.y),o=oggettoIn(Math.floor(w.x/C),Math.floor((w.y-BAND)/C));
       if(o&&st.strumento==="sposta")drag={o};else pan={sx:p.x,sy:p.y,vx:st.view.x,vy:st.view.y};}
@@ -5168,7 +5291,17 @@ view.addEventListener("pointermove",e=>{
   }else if(drag&&drag.o&&tap&&tap.moved){
     const w=screenToWorld(p.x,p.y);st.oggTrascina={o:drag.o,x:Math.floor(w.x/C),y:Math.floor((w.y-BAND)/C)};drawView();
   }else if(drag&&tap&&tap.moved){
-    const w=screenToWorld(p.x,p.y);drag.t.wx=w.x;drag.t.wy=w.y;drawView();inviaPedine();
+    if(!drag.reach&&aTurni(drag.t)&&!(st.mode==="master"&&e.shiftKey))drag.reach=raggiungibili(drag.t.x,drag.t.y,movRimasto(drag.t));
+    let w=screenToWorld(p.x,p.y);
+    if(drag.reach){ // la pedina non esce dalle caselle raggiungibili: oltre il limite si ferma sull'ultima valida
+      const W=st.map.W,cx=Math.floor(w.x/C),cy=Math.floor((w.y-BAND)/C);
+      if(!drag.reach.has(cy*W+cx)){let best=null,bd=1e18;
+        for(const i of drag.reach.keys()){if(st.mode!=="master"&&!st.revealed[i])continue;const dx=(i%W)+0.5-w.x/C,dy=((i/W)|0)+0.5-(w.y-BAND)/C,d=dx*dx+dy*dy;if(d<bd){bd=d;best=i;}}
+        if(best!==null)w={x:((best%W)+0.5)*C,y:BAND+(((best/W)|0)+0.5)*C};
+        drag.fuori=true;}
+      else drag.fuori=false;
+    }
+    drag.t.wx=w.x;drag.t.wy=w.y;drawView();inviaPedine();
   }else if(pan){
     st.view.x=pan.vx+(p.x-pan.sx);st.view.y=pan.vy+(p.y-pan.sy);drawView();
   }
@@ -5186,9 +5319,17 @@ function endPointer(e,cancel){
   else if(drag&&!cancel){
     const t=drag.t;
     if(t.wx!==undefined){
-      const nx=Math.max(0,Math.min(st.map.W-1,Math.floor(t.wx/C)));
-      const ny=Math.max(0,Math.min(st.map.H-1,Math.floor((t.wy-BAND)/C)));
+      let nx=Math.max(0,Math.min(st.map.W-1,Math.floor(t.wx/C)));
+      let ny=Math.max(0,Math.min(st.map.H-1,Math.floor((t.wy-BAND)/C)));
       delete t.wx;delete t.wy;
+      // modalità turni: lo spostamento non può superare il movimento rimasto (il Master con Maiusc lo ignora)
+      let costo=0,negato=false;
+      if(drag.fuori)avviso(`Limite di movimento: ${tr(t.name)} arriva al massimo fin qui (${movRimasto(t)} ${movRimasto(t)===1?"casella":"caselle"}).`);
+      if(aTurni(t)&&(nx!==t.x||ny!==t.y)&&!(st.mode==="master"&&e.shiftKey)){
+        const rim=movRimasto(t),d=raggiungibili(t.x,t.y,rim).get(ny*st.map.W+nx);
+        if(d===undefined){negato=true;avviso(rim<=0?`${tr(t.name)}: movimento esaurito per questo turno.`:`Troppo lontano: ${tr(t.name)} ha ancora ${rim} ${rim===1?"casella":"caselle"} di movimento (o la strada è bloccata).`);nx=t.x;ny=t.y;}
+        else costo=d;
+      }
       if(st.mode!=="master"){
         const via=percorso(t.x,t.y,nx,ny);
         if(!via){
@@ -5196,11 +5337,12 @@ function endPointer(e,cancel){
           if(st.map.grid[ny*st.map.W+nx]===ROCK)msg="Lì c'è solo roccia.";
           else{ignoraChiavi=true;const alt=percorso(t.x,t.y,nx,ny);ignoraChiavi=false;if(alt)msg="La porta è chiusa a chiave: chiedi al Master.";}
           avviso(msg);drawView();}
-        else{t.x=nx;t.y=ny;if(t.kind==="pg"){const W=st.map.W;for(const c of via)if(!st.revealed[c])revealFrom(c%W,(c/W)|0);}}
+        else{t.x=nx;t.y=ny;if(t.kind==="pg"){const W=st.map.W;for(const c of via)if(!st.revealed[c])revealFrom(c%W,(c/W)|0,vistaDi(t));}}
       }else{t.x=nx;t.y=ny;}
-      if(t.kind==="pg"){revealFrom(t.x,t.y);composeView();}
+      if(t.kind==="pg"){revealFrom(t.x,t.y,vistaDi(t));composeView();}
       save();drawView();renderPiani();
-      if(t.x===nx&&t.y===ny)provaScala(t);
+      if(costo&&t.x===nx&&t.y===ny){t.speso=(t.speso||0)+costo;renderTokenList();save();}
+      if(!negato&&t.x===nx&&t.y===ny)provaScala(t);
     }
   }else if(drag){delete drag.t.wx;delete drag.t.wy;drawView();}
   if(tap&&!cancel&&!tap.moved&&!tap.token&&performance.now()-tap.time<500&&st.mode==="master"&&ptrs.size===0){
@@ -5758,7 +5900,7 @@ async function rigeneraLuogo(tutto){
     for(let h=0;h<q.length&&posti.length<daSpostare.size;h++){const c=q[h];if(!occ.has(c)&&!m.props.some(o=>o.link&&o.y*m.W+o.x===c))posti.push(c);
       const cx=c%m.W,cy=(c/m.W)|0;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=(cy+dy)*m.W+cx+dx;if(cx+dx>=0&&cy+dy>=0&&cx+dx<m.W&&cy+dy<m.H&&!seen.has(n)&&m.grid[n]!==ROCK){seen.add(n);q.push(n);}}}
     let n=0;for(const t of st.tokens)if(daSpostare.has(t.id)&&t.piano===i){const c=posti[n++%Math.max(1,posti.length)]??q[0];t.x=c%m.W;t.y=(c/m.W)|0;
-      if(t.kind==="pg"&&i===st.piano)revealFrom(t.x,t.y);}
+      if(t.kind==="pg"&&i===st.piano)revealFrom(t.x,t.y,vistaDi(t));}
   }
   buildLayers();composeView();renderKey();renderPiani();renderTokenList();save();drawView();
   avviso("Fatto: "+(chiavi.length>1?"interno rifatto.":"piano rifatto."));
@@ -5850,7 +5992,7 @@ async function provaScala(t){
     const cx=c%dest.W,cy=(c/dest.W)|0;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=(cy+dy)*dest.W+cx+dx;if(!seen.has(n)&&dest.grid[n]!==ROCK){seen.add(n);q.push(n);}}}
   t.piano=sc.link.piano;t.x=arrivo%dest.W;t.y=(arrivo/dest.W)|0;
   vaiPiano(t.piano);
-  if(t.kind==="pg"){revealFrom(t.x,t.y);composeView();}
+  if(t.kind==="pg"){revealFrom(t.x,t.y,vistaDi(t));composeView();}
   renderTokenList();save();drawView();avviso(`${t.name}: ${nomePiano(t.piano)}.`);
 }
 
@@ -5907,7 +6049,7 @@ $("paginaCrediti").onclick=e=>{if(e.target.id==="paginaCrediti")e.currentTarget.
 // ---------- Salvataggio automatico ----------
 function datiPartita(){
   const {custom,...P}=getParams();
-  return {app:"tavolo-gdr",versione:3,lingua:LINGUA,seed:st.seed,...settings(),params:P,mode:st.mode,tokens:st.tokens,nextId:st.nextId,nomi:st.nomi||{},...statoPiani()};
+  return {app:"tavolo-gdr",versione:3,lingua:LINGUA,seed:st.seed,...settings(),params:P,mode:st.mode,tokens:st.tokens,nextId:st.nextId,nomi:st.nomi||{},turni:st.turni,movTipo:st.movTipo,...statoPiani()};
 }
 // ---------- Nomi scelti dal Master ----------
 // st.nomi[chiave del luogo] = {t: titolo della mappa, p: nome della scheda, s: {numero stanza: nome}}
@@ -5983,7 +6125,7 @@ function applicaPiani(d,unisci){
 function save(){
   if(!st.map)return;
   const {custom,...P}=getParams();
-  const data={versione:3,seed:st.seed,...settings(),params:P,mode:st.mode,tokens:st.tokens,nextId:st.nextId,piano:st.piano||0,nomi:st.nomi||{},...statoPiani()};
+  const data={versione:3,seed:st.seed,...settings(),params:P,mode:st.mode,tokens:st.tokens,nextId:st.nextId,piano:st.piano||0,nomi:st.nomi||{},turni:st.turni,movTipo:st.movTipo,...statoPiani()};
   try{localStorage.setItem(STORE,JSON.stringify(data));}catch(e){}
   inviaStato();
 }
@@ -6019,9 +6161,9 @@ function generate(seed,restore){
 }
 function setMode(m){
   st.mode=m;document.body.classList.toggle("giocatori",m==="giocatori");
-  $("modeTag").textContent=m==="master"?"Vista Master":"Vista giocatori";
+  $("modeTag").textContent=testoModo();
   $("btnMode").textContent=m==="master"?"Vista giocatori":"Vista Master";
-  composeView();renderPiani();save();
+  composeView();renderPiani();renderTokenList();save();
 }
 const partitaIniziata=()=>!!st.map&&st.tokens.some(t=>t.kind==="pg"&&st.map.grid[t.y*st.map.W+t.x]!==0);
 // Finestra di conferma dentro la pagina (Chrome su Android a volte blocca confirm())
@@ -6129,6 +6271,9 @@ function ripristina(saved){
     setParams(saved.params||{});
     st.tokens=(saved.tokens||[]).map(t=>t.kind==="mostro"?{...t,kind:"nemico"}:t);
     st.nextId=saved.nextId||st.tokens.length+1;
+    st.turni=saved.turni&&typeof saved.turni==="object"?{on:!!saved.turni.on,n:Math.max(1,+saved.turni.n||1)}:{on:false,n:1};
+    st.movTipo=saved.movTipo&&typeof saved.movTipo==="object"?saved.movTipo:{};
+    aggiornaTurni();
     $("piani").value=String(saved.piani||1);
     st.modEdifici=saved.modEdifici||null;
     st.nomi=saved.nomi&&typeof saved.nomi==="object"?saved.nomi:{};
@@ -6252,12 +6397,12 @@ function inviaPedine(subito){
 function applicaPedine(m){
   sync.applico=true;
   try{
-    if(sync.ruolo==="tablet"){const nomi=t=>t.map(x=>x.id+x.name+x.kind+(x.icon||"")+(x.color||"")+(x.iconColor||"")+(x.imgk===undefined?"":x.imgk)+(x.contorno||"")).join("|"),cambio=nomi(st.tokens)!==nomi(m.pedine||[]);
+    if(sync.ruolo==="tablet"){const nomi=t=>t.map(x=>x.id+x.name+x.kind+(x.icon||"")+(x.color||"")+(x.iconColor||"")+(x.imgk===undefined?"":x.imgk)+(x.contorno||"")+(x.mov===undefined?"":x.mov)+"/"+(x.speso||0)+"v"+(x.vista===undefined?"":x.vista)).join("|"),cambio=nomi(st.tokens)!==nomi(m.pedine||[]);
       const nuove=(m.pedine||[]).slice();if(drag&&drag.t){const i=nuove.findIndex(o=>o.id===drag.t.id);if(i>=0)nuove[i]=drag.t;} // la pedina che si sta trascinando qui resta nostra
       st.tokens=nuove;if(m.nextId)st.nextId=m.nextId;if(cambio)renderTokenList();drawView();}
     else{ // dal tablet il Master prende solo le posizioni dei PG
       let fermo=true;
-      for(const x of m.pedine||[]){if(x.kind!=="pg")continue;const t=st.tokens.find(o=>o.id===x.id);if(!t)continue;t.x=x.x;t.y=x.y;t.piano=x.piano||0;
+      for(const x of m.pedine||[]){if(x.kind!=="pg")continue;const t=st.tokens.find(o=>o.id===x.id);if(!t)continue;t.x=x.x;t.y=x.y;t.piano=x.piano||0;t.speso=x.speso||0;
         if(x.wx!==undefined){t.wx=x.wx;t.wy=x.wy;fermo=false;}else{delete t.wx;delete t.wy;}}
       drawView();if(fermo)save();}
   }finally{sync.applico=false;}
@@ -6274,6 +6419,7 @@ function applicaStato(d){
     if(sync.ruolo==="tablet"){
       if(stessaMappa(d)){
         st.tokens=d.tokens||[];st.nextId=d.nextId||st.nextId;
+        st.turni=d.turni&&typeof d.turni==="object"?{on:!!d.turni.on,n:Math.max(1,+d.turni.n||1)}:{on:false,n:1};st.movTipo=d.movTipo||{};aggiornaTurni();
         const nomiNuovi=JSON.stringify(d.nomi||{})!==JSON.stringify(st.nomi||{});
         if(nomiNuovi){st.nomi=d.nomi||{};applicaNomi();}
         const cambiate=applicaPiani(d,false)||nomiNuovi,riv=JSON.stringify(d.rivelate||null);
@@ -6297,7 +6443,7 @@ function applicaStato(d){
       // il Master accoglie dal tablet solo pedine e zone scoperte
       if(!stessaMappa(d))return;
       // dal tablet il Master prende solo le posizioni dei PG
-      for(const x of d.tokens||[]){if(x.kind!=="pg")continue;const t=st.tokens.find(o=>o.id===x.id);if(t){t.x=x.x;t.y=x.y;t.piano=x.piano||0;}}
+      for(const x of d.tokens||[]){if(x.kind!=="pg")continue;const t=st.tokens.find(o=>o.id===x.id);if(t){t.x=x.x;t.y=x.y;t.piano=x.piano||0;t.speso=x.speso||0;}}
       applicaPiani(d,true);
       renderTokenList();computeVisible();composeView();renderPiani();save();
     }
@@ -6329,7 +6475,7 @@ async function avviaSync(info){
     if(m.tipo==="tablet")$("statoTablet").textContent=m.n?`Tablet collegati: ${m.n}`:"Nessun tablet collegato";
   };
   es.onerror=()=>{if(sync.ruolo==="tablet")$("modeTag").textContent="Collegamento perso…";};
-  es.onopen=()=>{if(sync.ruolo==="tablet")$("modeTag").textContent="Vista giocatori";};
+  es.onopen=()=>{if(sync.ruolo==="tablet")$("modeTag").textContent=testoModo();};
   if(sync.ruolo==="master")inviaStato();
 }
 
