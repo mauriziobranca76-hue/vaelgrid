@@ -8,6 +8,7 @@ for os in linux windows; do
   rm -f "$R/default_app.asar"; mkdir -p "$R/app"
   cp "$QUI/app/package.json" "$QUI/app/main.js" "$QUI/app/icona.png" "$R/app/"
   cp "$QUI/../index.html" "$R/app/index.html"
+  mkdir -p "$R/app/suoni"; cp "$QUI"/../suoni/*.ogg "$QUI"/../suoni/*.mp3 "$QUI"/../suoni/*.m4a "$QUI/../suoni/License.txt" "$R/app/suoni/" # effetti sonori e ambienti
 done
 [ -f "$QUI/linux/electron" ] && mv "$QUI/linux/electron" "$QUI/linux/Vaelgrid"
 [ -f "$QUI/windows/electron.exe" ] && mv "$QUI/windows/electron.exe" "$QUI/windows/Vaelgrid.exe"

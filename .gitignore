@@ -28,3 +28,7 @@ app-desktop/app/index.html
 # immagini di prova con grafica di terzi
 risorse/confronto-*.png
 risorse/icona_sorgente.webp
+# prove e candidati sonori
+prova-candidati/
+prova-suoni*.html
+suoni.js

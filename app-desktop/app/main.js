@@ -46,6 +46,15 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
     fs.createReadStream(PAGINA).pipe(res);
+  } else if (req.method === "GET" && url.pathname.startsWith("/suoni/")) {
+    // effetti sonori e ambienti: file nella cartella suoni/ accanto a index.html
+    const nome = path.basename(decodeURIComponent(url.pathname));
+    const tipi = { ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".m4a": "audio/mp4" };
+    const tipo = tipi[path.extname(nome).toLowerCase()];
+    const file = path.join(__dirname, "suoni", nome);
+    if (!tipo || !fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { "Content-Type": tipo, "Cache-Control": "public, max-age=86400" });
+    fs.createReadStream(file).pipe(res);
   } else if (url.pathname === "/api/info") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     res.end(JSON.stringify({ app: "tavolo-gdr", ruolo: daQuestoPC(req) ? "master" : "tablet", porta: PORTA, indirizzi: indirizziRete() }));
