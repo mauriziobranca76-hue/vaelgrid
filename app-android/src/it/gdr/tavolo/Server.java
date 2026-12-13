@@ -112,6 +112,15 @@ class Server extends Thread {
             if (metodo.equals("GET") && (percorso.equals("/") || percorso.equals("/index.html"))) {
                 byte[] pagina = leggiTutto(assets.open("index.html"));
                 rispondi(out, 200, "text/html; charset=utf-8", pagina); s.close();
+            } else if (metodo.equals("GET") && percorso.startsWith("/suoni/")) {
+                String nome = percorso.substring(7);
+                String tipo = nome.endsWith(".ogg") ? "audio/ogg" : nome.endsWith(".mp3") ? "audio/mpeg" : nome.endsWith(".m4a") ? "audio/mp4" : null;
+                if (tipo == null || !nome.matches("[A-Za-z0-9_.-]+")) { rispondi(out, 404, "text/plain", new byte[0]); }
+                else {
+                    try { rispondi(out, 200, tipo, leggiTutto(assets.open("suoni/" + nome))); }
+                    catch (IOException e) { rispondi(out, 404, "text/plain", new byte[0]); }
+                }
+                s.close();
             } else if (percorso.equals("/api/info")) {
                 JSONObject o = new JSONObject();
                 o.put("app", "tavolo-gdr"); o.put("ruolo", locale(s) ? "master" : "tablet"); o.put("porta", PORTA);

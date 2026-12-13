@@ -12,6 +12,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/assets" "$OUT/gen" "$OUT/classes" "$OUT/dex"
 
 # la pagina dell'app è la stessa del browser
 cp "$QUI/../index.html" "$OUT/assets/index.html"
+mkdir -p "$OUT/assets/suoni"; cp "$QUI"/../suoni/*.ogg "$QUI"/../suoni/*.mp3 "$QUI"/../suoni/*.m4a "$OUT/assets/suoni/" # suoni per il tablet-master e i tablet collegati
 
 "$BT/aapt2" compile --dir "$QUI/res" -o "$OUT/res.zip"
 "$BT/aapt2" link -I "$JAR" --manifest "$QUI/AndroidManifest.xml" -A "$OUT/assets" \
